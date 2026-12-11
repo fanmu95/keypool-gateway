@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>keypool 管理台 · 设计交付（黑曜 Obsidian）</title>
+<link rel="stylesheet" href="./tokens.css" />
+<link rel="stylesheet" href="./components.css" />
+<style>
+  body { margin: 0; background: var(--color-bg); color: var(--color-text); font-family: var(--font-sans); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 40px 28px 72px; display: flex; flex-direction: column; gap: 28px; }
+  .hero { display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--color-line); padding-bottom: 22px; }
+  .hero h1 { margin: 0; font-size: var(--text-3xl, 30px); letter-spacing: -0.02em; }
+  .hero p { margin: 0; color: var(--color-muted); font-size: var(--text-sm); line-height: 1.7; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .screen { display: flex; flex-direction: column; gap: 10px; }
+  .screen-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .screen-head h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; }
+  .screen-head span { color: var(--color-faint); font-size: var(--text-xs); }
+  figure { margin: 0; border: 1px solid var(--color-line); border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface); }
+  figure img { display: block; width: 100%; height: auto; }
+  .note { color: var(--color-muted); font-size: var(--text-xs); line-height: 1.7; }
+  code { font-family: var(--font-mono); font-size: 0.92em; color: var(--color-accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <h1>keypool 管理台</h1>
+    <p>多密钥轮询网关的可视化面板，跑在绿联 DXP4300 Plus 的 Docker 里。设计系统取自「黑曜 Obsidian」：<code>tokens.css</code> 提供配色/字号/间距变量，<code>components.css</code> 提供卡片、表格、徽标、按钮、开关、终端等组件；本页与仓库 <code>public/index.html</code> 的五个视图都直接引用这两份文件。</p>
+    <div class="meta">
+      <span class="badge is-outline">黑曜 Obsidian</span>
+      <span class="badge is-outline">5 屏 · 响应式</span>
+      <span class="badge is-outline">1440 / 390</span>
+      <span class="badge">v2.0.0</span>
+    </div>
+  </header>
+
+  <section class="screen">
+    <div class="screen-head"><h2>01 总览</h2><span>请求数 / 成功率 / 首字节 P50·P90 / 吞吐 + 分桶曲线 + 最近请求</span></div>
+    <figure><img src="./shots/01-overview.png" alt="总览" /></figure>
+  </section>
+
+  <section class="screen">
+    <div class="screen-head"><h2>02 密钥</h2><span>加权轮询权重、启停、单 Key 探活、删除；密钥掩码显示</span></div>
+    <figure><img src="./shots/02-keys.png" alt="密钥" /></figure>
+  </section>
+
+  <section class="screen">
+    <div class="screen-head"><h2>03 提供商</h2><span>上游地址、可用 key 比、模型数，客户端接入代码自动生成</span></div>
+    <figure><img src="./shots/03-providers.png" alt="提供商" /></figure>
+  </section>
+
+  <section class="screen">
+    <div class="screen-head"><h2>04 设置</h2><span>模式、重试、超时、冷却、熔断、竞速参数、日志保留，改完写回 keys.json</span></div>
+    <figure><img src="./shots/04-settings.png" alt="设置" /></figure>
+  </section>
+
+  <section class="screen">
+    <div class="screen-head"><h2>05 日志</h2><span>终端风实时跟随，200 绿 / 429 黄 / 5xx 红 / 配置项蓝</span></div>
+    <figure><img src="./shots/06-logs.png" alt="日志" /></figure>
+  </section>
+
+  <section class="screen">
+    <div class="screen-head"><h2>06 窄屏</h2><span>390px：侧栏转顶栏、统计两列、表格自动收列</span></div>
+    <figure style="max-width:390px"><img src="./shots/05-mobile.png" alt="窄屏总览" /></figure>
+  </section>
+
+  <p class="note">生产页面在仓库 <code>public/</code>：<code>index.html</code> 的 <code>.kp-view</code> 五个视图共用同一套 tokens 与组件类，<code>app.css</code> 只补布局与图表，不再重复定义颜色与字号。</p>
+</div>
+</body>
+</html>
