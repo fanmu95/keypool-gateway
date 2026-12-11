@@ -192,10 +192,10 @@ function renderOverview() {
         <div class="kp-provider-id">${esc(p.id)}</div>
       </td>
       <td><span class="badge is-mono is-outline">${esc(p.prefix)}</span></td>
-      <td class="cell num">${p.usable}/${p.total}</td>
-      <td class="cell num">${nf(p.requests)}</td>
-      <td class="cell num">${pct(p.rate429)}</td>
-      <td class="cell num">${ms(p.avgLatency)}</td>
+      <td class="num">${p.usable}/${p.total}</td>
+      <td class="num">${nf(p.requests)}</td>
+      <td class="num">${pct(p.rate429)}</td>
+      <td class="num">${ms(p.avgLatency)}</td>
     </tr>`).join('');
   $('#tbl-providers').innerHTML = rows || '<tr><td colspan="6" class="kp-empty">还没有提供商，去「提供商」页导入 keys.json</td></tr>';
 
@@ -216,9 +216,9 @@ function renderOverview() {
       <td class="kp-mono kp-dim">${clock(r.t)}</td>
       <td class="kp-mono">${esc(r.model || '—')}</td>
       <td class="kp-mono kp-dim">${esc(r.keyId || '—')}</td>
-      <td class="cell num"><span class="kp-status-code ${cls}">${r.status || 'ERR'}</span></td>
-      <td class="cell num">${ms(r.ttfbMs)}</td>
-      <td class="cell num">${ms(r.totalMs)}</td>
+      <td class="num"><span class="kp-status-code ${cls}">${r.status || 'ERR'}</span></td>
+      <td class="num">${ms(r.ttfbMs)}</td>
+      <td class="num">${ms(r.totalMs)}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="6" class="kp-empty">还没有请求记录</td></tr>';
 }
@@ -247,7 +247,7 @@ function renderKeys() {
         <div class="kp-provider-id">${esc(k.label)}</div>
       </td>
       <td><span class="badge is-mono is-outline">${esc(k.provider)}</span></td>
-      <td class="cell num">
+      <td class="num">
         <span class="kp-weight">
           <button class="icon-btn" data-act="w-" title="降低权重" type="button">−</button>
           <b class="num">${k.weight}</b>
@@ -255,12 +255,12 @@ function renderKeys() {
         </span>
       </td>
       <td><span class="kp-state ${stateCls}"><i></i>${stateLabel}</span></td>
-      <td class="cell num">${nf(k.requests)}</td>
-      <td class="cell num">${pct(k.rate429)}</td>
-      <td class="cell num">${nf(k.tokens)}</td>
-      <td class="cell num">${ms(k.avgLatency)}</td>
+      <td class="num">${nf(k.requests)}</td>
+      <td class="num">${pct(k.rate429)}</td>
+      <td class="num">${nf(k.tokens)}</td>
+      <td class="num">${ms(k.avgLatency)}</td>
       <td>${probeCell}</td>
-      <td class="cell">
+      <td>
         <div class="kp-row-actions">
           <button class="btn btn-ghost is-xs" data-act="probe" type="button">探活</button>
           <button class="btn btn-ghost is-xs" data-act="toggle" type="button">${k.enabled ? '停用' : '启用'}</button>
@@ -301,11 +301,12 @@ function renderProviders() {
   $('#base-hint').textContent = `baseURL: http://${host}:${port}/v1　·　前缀路由: http://${host}:${port}/<prefix>/v1`;
 
   const first = providers.find((p) => p.enabled) || providers[0];
-  const baseUrl = first ? `http://${host}:${port}/${first.prefix}/v1` : `http://${host}:${port}/v1`;
+  const prefix = String(first?.prefix || '').replace(/^\/+/, '');
+  const baseUrl = `http://${host}:${port}/${prefix ? `${prefix}/` : ''}v1`;
   const token = state.settings?.accessKey || 'NAS_TOKEN';
   const snippet = $('#snippet');
   if (snippet) {
-    snippet.textContent = `# 任意 OpenAI SDK：改 base_url 即可；跟本文件同网段用 http://<NAS内网IP>:${port}/v1
+    snippet.textContent = `# 任意 OpenAI SDK：改 base_url 即可，同网段填 http://NAS内网IP:${port}/v1
 from openai import OpenAI
 
 client = OpenAI(
