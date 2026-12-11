@@ -24,7 +24,7 @@ jobs:
         run: |
           for f in src/*.js; do node --check "$f"; done
       - name: 单元测试
-        run: node --test test/
+        run: node --test test/*.test.js
       - name: 端到端冒烟
         run: node test/smoke.js
 
