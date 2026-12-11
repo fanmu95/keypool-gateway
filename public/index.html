@@ -138,8 +138,8 @@
               <table class="table kp-tbl-provider">
                 <thead>
                   <tr>
-                    <th>名称</th><th>前缀</th><th class="cell num">可用 key</th>
-                    <th class="cell num">请求</th><th class="cell num">429</th><th class="cell num">首字节</th>
+                    <th>名称</th><th>前缀</th><th class="num">可用 key</th>
+                    <th class="num">请求</th><th class="num">429</th><th class="num">首字节</th>
                   </tr>
                 </thead>
                 <tbody id="tbl-providers"></tbody>
@@ -162,8 +162,8 @@
               <table class="table kp-tbl-recent">
                 <thead>
                   <tr>
-                    <th>时间</th><th>模型</th><th>key</th><th class="cell num">状态</th>
-                    <th class="cell num">首字节</th><th class="cell num">总耗时</th>
+                    <th>时间</th><th>模型</th><th>key</th><th class="num">状态</th>
+                    <th class="num">首字节</th><th class="num">总耗时</th>
                   </tr>
                 </thead>
                 <tbody id="tbl-recent"></tbody>
@@ -192,9 +192,9 @@
             <table class="table kp-tbl-keys">
               <thead>
                 <tr>
-                  <th>密钥</th><th>提供商</th><th class="cell num">权重</th><th>状态</th>
-                  <th class="cell num">请求</th><th class="cell num">429</th><th class="cell num">tok</th>
-                  <th class="cell num">首字节</th><th class="cell">探活</th><th class="cell"></th>
+                  <th>密钥</th><th>提供商</th><th class="num">权重</th><th>状态</th>
+                  <th class="num">请求</th><th class="num">429</th><th class="num">tok</th>
+                  <th class="num">首字节</th><th>探活延迟</th><th>操作</th>
                 </tr>
               </thead>
               <tbody id="tbl-keys"></tbody>
@@ -206,9 +206,37 @@
       <!-- 提供商 -->
       <section class="kp-view" data-view-panel="providers" hidden>
         <div class="kp-grid" id="provider-cards"></div>
-        <div class="notice is-quiet kp-note">
-          <div class="notice-title">接入方式</div>
-          <div class="kp-mono kp-dim" id="base-hint">—</div>
+        <div class="kp-cols">
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">客户端接入</div>
+              <div class="card-actions"><button class="btn btn-ghost is-xs" id="copy-snippet" type="button">复制</button></div>
+            </div>
+            <div class="card-body">
+              <div class="kp-snippet"><pre id="snippet"># 任意 OpenAI SDK：改 base_url 即可，key 填 NAS 网关的访问令牌
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://NAS:9119/v1",
+    api_key="NAS_TOKEN",        # 没设访问令牌就随便填
+)
+print(client.chat.completions.create(
+    model="demo-chat-4o",
+    messages=[{"role": "user", "content": "hi"}],
+).choices[0].message.content)
+
+# 指定提供商：base_url 换成 http://NAS:9119/demo/v1</pre></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-head"><div class="card-title">接入方式</div></div>
+            <div class="card-body kp-note">
+              <div class="kp-mono kp-dim" id="base-hint">—</div>
+              <div class="hint">默认路由：按模型名在所有提供商里自动挑；前缀路由：/前缀/v1 强制走某个提供商。</div>
+              <div class="hint">客户端一条请求进来，网关按权重挑 key；遇到 429 / 5xx / 超时自动换下一个 key 重试，不打断客户端。</div>
+              <div class="hint">模型可改名：keys.json 里 modelOverrides 把客户端模型名映射到上游真实模型。</div>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -225,6 +253,7 @@
                     <option value="normal">normal · 轮询（推荐）</option>
                     <option value="race">race · 竞速（并发打多 key）</option>
                   </select>
+                  <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </div>
                 <div class="hint">竞速更快但更耗配额，仅在首字节敏感时开。</div>
               </div>
@@ -238,6 +267,14 @@
                 <input class="input" id="set-cool" type="number" min="100" max="300000" /></div>
               <div class="field"><label class="label" for="set-breaker">熔断阈值（连续失败）</label>
                 <input class="input" id="set-breaker" type="number" min="1" max="100" /></div>
+              <div class="kp-form-row">
+                <div class="field"><label class="label" for="set-race-delay">竞速起跑延迟（ms）</label>
+                  <input class="input" id="set-race-delay" type="number" min="0" max="5000" /></div>
+                <div class="field"><label class="label" for="set-race-keys">竞速并发 key 数</label>
+                  <input class="input" id="set-race-keys" type="number" min="2" max="3" /></div>
+              </div>
+              <div class="field"><label class="label" for="set-log-days">日志保留天数（0 不限）</label>
+                <input class="input" id="set-log-days" type="number" min="0" max="365" /></div>
             </div>
             <div class="card-foot">
               <button class="btn btn-primary" id="btn-save" type="button">保存设置</button>

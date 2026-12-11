@@ -95,8 +95,12 @@ function drawChart(series) {
   const H = 140;
   const pad = 10;
   const rows = Array.isArray(series) ? series : [];
-  if (!rows.length) {
-    svg.innerHTML = `<line x1="0" y1="${H - 1}" x2="${W}" y2="${H - 1}" stroke="var(--color-line)" />`;
+  if (!rows.length || !rows.some((r) => r.reqs > 0)) {
+    svg.innerHTML = `<line x1="0" y1="${H - 1}" x2="${W}" y2="${H - 1}" stroke="var(--color-line)" />
+      <text x="${W / 2}" y="${H / 2 - 4}" text-anchor="middle" fill="var(--color-muted)"
+        font-size="12" font-family="var(--font-sans)">窗口内没有请求</text>
+      <text x="${W / 2}" y="${H / 2 + 14}" text-anchor="middle" fill="var(--color-faint)"
+        font-size="11" font-family="var(--font-sans)">换到 15 分钟、1 小时，或先发一次请求</text>`;
     return;
   }
   const maxReq = Math.max(1, ...rows.map((r) => r.reqs));
@@ -295,6 +299,26 @@ function renderProviders() {
   const host = location.hostname || 'nas';
   const port = state.settings?.gatewayPort || 9119;
   $('#base-hint').textContent = `baseURL: http://${host}:${port}/v1　·　前缀路由: http://${host}:${port}/<prefix>/v1`;
+
+  const first = providers.find((p) => p.enabled) || providers[0];
+  const baseUrl = first ? `http://${host}:${port}/${first.prefix}/v1` : `http://${host}:${port}/v1`;
+  const token = state.settings?.accessKey || 'NAS_TOKEN';
+  const snippet = $('#snippet');
+  if (snippet) {
+    snippet.textContent = `# 任意 OpenAI SDK：改 base_url 即可；跟本文件同网段用 http://<NAS内网IP>:${port}/v1
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="${baseUrl}",
+    api_key="${token}",   # 没设访问令牌就随便填
+)
+
+r = client.chat.completions.create(
+    model="你的模型名",
+    messages=[{"role": "user", "content": "hi"}],
+)
+print(r.choices[0].message.content)`;
+  }
 }
 
 /* ── 渲染：设置 ─────────────────────────────────────────── */
@@ -310,6 +334,9 @@ function renderSettings() {
   $('#set-breaker').value = s.breakerFails ?? 6;
   $('#set-access').value = s.accessKey || '';
   $('#set-usage').checked = Boolean(s.includeUsage);
+  $('#set-race-delay').value = s.raceDelayMs ?? 150;
+  $('#set-race-keys').value = s.raceMaxKeys ?? 2;
+  $('#set-log-days').value = s.logKeepDays ?? 7;
   $('#cfg-path').textContent = s.dataPath || '—';
   const host = location.hostname || 'nas';
   $('#gw-url').textContent = `http://${host}:${s.gatewayPort || 9119}/v1`;
@@ -491,6 +518,9 @@ $('#btn-save').addEventListener('click', async () => {
     breakerFails: Number($('#set-breaker').value),
     accessKey: $('#set-access').value,
     includeUsage: $('#set-usage').checked,
+    raceDelayMs: Number($('#set-race-delay').value),
+    raceMaxKeys: Number($('#set-race-keys').value),
+    logKeepDays: Number($('#set-log-days').value),
   };
   try {
     await api('/api/settings', { method: 'POST', body });
@@ -509,6 +539,16 @@ $('#btn-copy').addEventListener('click', async () => {
     toast('已复制地址');
   } catch {
     toast(text, 'ok');
+  }
+});
+
+$('#copy-snippet')?.addEventListener('click', async () => {
+  const text = ($('#snippet')?.textContent || '').replace(/^#.*\n/, '');
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('已复制接入代码');
+  } catch {
+    toast('复制失败：手动选中代码块即可', 'err');
   }
 });
 

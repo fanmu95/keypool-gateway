@@ -178,6 +178,8 @@ class Config {
   }
 
   get dataPath() { return this.file; }
+  get SETTING_TYPES() { return SETTING_TYPES; }
+  get SETTING_BOUNDS() { return SETTING_BOUNDS; }
 
   resolvePath() {
     for (const p of configCandidates()) {

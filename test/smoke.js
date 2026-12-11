@@ -223,6 +223,15 @@ async function main() {
   check('管理 API /api/metrics 有窗口统计', r8.status === 200 && mt?.window?.requests >= 8,
     `requests=${mt?.window?.requests}`);
 
+  // 7.1) 设置写回：正常值生效，越界值被夹取
+  const rS = await req({ port: MG_PORT, path: '/api/settings', method: 'POST' },
+    { maxRetries: 3, cooldown429Ms: 1, mode: 'normal' });
+  let stS = null;
+  try { stS = JSON.parse(rS.text); } catch { /* ignore */ }
+  check('管理 API 保存设置', rS.status === 200 && stS?.ok === true && stS?.applied?.maxRetries === 3,
+    rS.text.slice(0, 160));
+  check('设置越界夹取', stS?.applied?.cooldown429Ms === 100, JSON.stringify(stS?.applied));
+
   // 8) 未知 provider 前缀应落到默认 provider（不能 404）
   const r9 = await req({ path: '/v1/chat/completions' }, {
     model: 'model-a', messages: [{ role: 'user', content: 'x' }],

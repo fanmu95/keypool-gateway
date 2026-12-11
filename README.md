@@ -2,7 +2,7 @@
 
 把一组 API Key 变成**一个** OpenAI 兼容端点。多 Key 加权轮询、429 自动换号、熔断冷却、流式透传、模型聚合、网页管理台——零依赖 Node 服务，一个容器跑在 NAS 上。
 
-> 为绿联 DXP4300 Plus（ARM64）这类家用 NAS 重写：镜像 ~60 MB、常驻内存 ~50 MB、启动 <300 ms。
+> 为绿联 DXP4300 Plus（Intel N100 / x86_64，ARM 机型同样支持）这类家用 NAS 重写：镜像 ~60 MB、常驻内存 ~50 MB、启动 <300 ms。
 
 ```
                ┌──────────────── keypool-gateway ────────────────┐
@@ -41,7 +41,7 @@
 - 总览：请求数 / 成功率 / 首字节 P50·P90 / 吞吐 / 分桶曲线 / 最近请求
 - 密钥：权重 ±、启停、单 Key 探活、删除、隐藏掩码显示
 - 提供商：上游地址、可用 Key 比、模型数、接入地址一键复制
-- 设置：模式、重试、超时、冷却、熔断、访问令牌，改完写回 `keys.json`
+- 设置：模式、重试、超时、冷却、熔断、竞速起跑延迟 / 并发 key 数、日志保留天数、访问令牌，改完写回 `keys.json`
 - 日志：实时跟随、按级别着色
 
 ## 快速开始
@@ -158,7 +158,7 @@ API Key  : <ACCESS_KEY，留空则随便填>
 
 ## 绿联 NAS 部署要点
 
-1. 机型 DXP4300 Plus 是 **ARM64**，镜像为 `linux/arm64` + `linux/amd64` 双架构构建；
+1. 机型 DXP4300 Plus 是 **Intel N100 / x86_64**（不是 ARM），CI 同时构建 `linux/amd64` 与 `linux/arm64`，两种机型都能拉；
 2. 用 `network_mode: host`，桥接模式下容器出网在部分固件上会被静默丢包；
 3. 挂载 `/data`（建议 `/volume1/docker/keypool`），`keys.json`、`gateway.log`、`metrics.jsonl` 都在里面；
 4. 端口 9119/9120 被旧服务占用时，容器会打印 `[FATAL] 端口被占用` 并退出，改 `PORT`/`MANAGE_PORT` 即可；
@@ -178,7 +178,7 @@ src/
   admin.js      管理 API + 静态页面
   log.js        控制台/内存/文件三路日志与轮转
 public/         管理台（tokens.css + components.css + app.css + app.js）
-test/           smoke.js 17 项端到端断言，mock-upstream.js 本地演示上游
+test/           smoke.js 19 项端到端断言，mock-upstream.js 本地演示上游
 ```
 
 ## 自检
@@ -186,7 +186,7 @@ test/           smoke.js 17 项端到端断言，mock-upstream.js 本地演示�
 ```bash
 node --check src/*.js
 npm test                   # 单元测试 8 项：加权轮询 / 429 冷却 / 熔断 / 打码 / 配置读写
-npm run smoke              # 端到端 17 项：非流式 / 流式 / Responses 桥接 / 管理 API
+npm run smoke              # 端到端 19 项：非流式 / 流式 / Responses 桥接 / 管理 API
 npm run mock & npm start   # 无真实 key 时也能跑：演示上游 + 预置 4 个提供商
 ```
 
