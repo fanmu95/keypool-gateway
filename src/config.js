@@ -1,0 +1,388 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { log } = require('./log');
+
+function keyIdOf(key) {
+  return crypto.createHash('sha1').update(String(key)).digest('hex').slice(0, 10);
+}
+
+function maskKey(k) {
+  const s = String(k || '');
+  if (!s) return '';
+  if (s.length <= 10) return `${s.slice(0, 2)}***`;
+  if (s.length <= 20) return `${s.slice(0, 4)}···${s.slice(-3)}`;
+  return `${s.slice(0, 7)}···${s.slice(-4)}`;
+}
+
+const DEFAULTS = {
+  port: 9119,
+  managePort: 9120,
+  bind: '0.0.0.0',
+  accessKey: '',
+  defaultProvider: '',
+  mode: 'normal',            // normal | race
+  maxRetries: 12,
+  retryDelayMs: 0,
+  upstreamTimeoutMs: 60000,
+  overallTimeoutMs: 300000,
+  cooldown429Ms: 2000,
+  cooldownMaxMs: 60000,
+  breakerFails: 6,
+  breakerCooldownMs: 15000,
+  raceDelayMs: 300,
+  raceMaxKeys: 2,
+  includeUsage: false,
+  logKeepDays: 7,
+  logMaxMB: 8,
+  providers: {},
+};
+
+const SETTING_TYPES = {
+  mode: 'string',
+  accessKey: 'string',
+  defaultProvider: 'string',
+  maxRetries: 'number',
+  retryDelayMs: 'number',
+  upstreamTimeoutMs: 'number',
+  overallTimeoutMs: 'number',
+  cooldown429Ms: 'number',
+  cooldownMaxMs: 'number',
+  breakerFails: 'number',
+  breakerCooldownMs: 'number',
+  raceDelayMs: 'number',
+  raceMaxKeys: 'number',
+  includeUsage: 'boolean',
+  logKeepDays: 'number',
+  logMaxMB: 'number',
+};
+
+const SETTING_BOUNDS = {
+  maxRetries: [1, 60],
+  retryDelayMs: [0, 5000],
+  upstreamTimeoutMs: [2000, 600000],
+  overallTimeoutMs: [5000, 1800000],
+  cooldown429Ms: [100, 300000],
+  cooldownMaxMs: [1000, 1800000],
+  breakerFails: [1, 100],
+  breakerCooldownMs: [1000, 900000],
+  raceDelayMs: [0, 5000],
+  raceMaxKeys: [2, 3],
+  logKeepDays: [0, 365],
+  logMaxMB: [0, 1024],
+};
+
+function normalizeKey(raw, i) {
+  if (typeof raw === 'string') {
+    const key = raw.trim();
+    if (!key) return null;
+    return { key, weight: 1, enabled: true, label: `key-${i + 1}` };
+  }
+  if (!raw || typeof raw !== 'object') return null;
+  const key = String(raw.key || raw.value || raw.token || '').trim();
+  if (!key) return null;
+  return {
+    key,
+    weight: Math.max(0, Math.min(1000, Number.isFinite(Number(raw.weight)) ? Number(raw.weight) : 1)),
+    enabled: raw.enabled !== false,
+    label: String(raw.label || raw.name || `key-${i + 1}`).slice(0, 40),
+  };
+}
+
+function withDerived(p) {
+  const keyList = (p.keys || []).map((k) => ({
+    key: k.key,
+    keyId: keyIdOf(k.key),
+    masked: maskKey(k.key),
+    weight: k.weight,
+    enabled: k.enabled,
+    label: k.label,
+  }));
+  return { ...p, keyList };
+}
+
+function normalizeProvider(raw, fallbackId) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || fallbackId || '').trim();
+  if (!id) return null;
+  const targetUrl = String(raw.targetUrl || raw.baseUrl || raw.url || '').replace(/\/+$/, '');
+  const keys = (Array.isArray(raw.keys) ? raw.keys : [])
+    .map((k, i) => normalizeKey(k, i))
+    .filter(Boolean)
+    .filter((k, i, arr) => arr.findIndex((o) => o.key === k.key) === i);
+  const base = {
+    id,
+    name: String(raw.name || id),
+    enabled: raw.enabled !== false,
+    targetUrl,
+    prefix: '/' + String(raw.prefix || id).replace(/^\/+|\/+$/g, ''),
+    authHeader: String(raw.authHeader || 'authorization'),
+    authPrefix: raw.authPrefix === undefined ? 'Bearer ' : String(raw.authPrefix),
+    modelsPath: String(raw.modelsPath || '/v1/models'),
+    headers: raw.headers && typeof raw.headers === 'object' ? raw.headers : {},
+    keys,
+    modelOverrides: raw.modelOverrides && typeof raw.modelOverrides === 'object' ? raw.modelOverrides : {},
+    disabledModels: raw.disabledModels && typeof raw.disabledModels === 'object' ? raw.disabledModels : {},
+    models: Array.isArray(raw.models) ? raw.models.map(String) : [],
+  };
+  return withDerived(base);
+}
+
+function rawProvider(p) {
+  return {
+    name: p.name,
+    enabled: p.enabled,
+    targetUrl: p.targetUrl,
+    prefix: p.prefix,
+    authHeader: p.authHeader,
+    authPrefix: p.authPrefix,
+    modelsPath: p.modelsPath,
+    headers: p.headers,
+    modelOverrides: p.modelOverrides,
+    disabledModels: p.disabledModels,
+    models: p.models,
+    keys: p.keys,
+  };
+}
+
+function configCandidates() {
+  const out = [];
+  if (process.env.CONFIG_FILE) out.push(process.env.CONFIG_FILE);
+  out.push('/data/keys.json');
+  out.push(path.join(process.cwd(), 'data', 'keys.json'));
+  out.push(path.join(process.cwd(), 'keys.json'));
+  out.push(path.join(__dirname, '..', 'keys.json'));
+  return [...new Set(out)];
+}
+
+function writableFallback() {
+  const local = process.env.CONFIG_FILE || '/data/keys.json';
+  try {
+    fs.mkdirSync(path.dirname(local), { recursive: true });
+    fs.accessSync(path.dirname(local), fs.constants.W_OK);
+    return local;
+  } catch {
+    const cwdPath = path.join(process.cwd(), 'data', 'keys.json');
+    try { fs.mkdirSync(path.dirname(cwdPath), { recursive: true }); } catch { /* ignore */ }
+    return cwdPath;
+  }
+}
+
+class Config {
+  constructor(file) {
+    this.file = file || this.resolvePath();
+    this.data = { ...DEFAULTS, providers: {} };
+    this.loadedAt = 0;
+  }
+
+  get dataPath() { return this.file; }
+
+  resolvePath() {
+    for (const p of configCandidates()) {
+      try { if (fs.existsSync(p)) return p; } catch { /* ignore */ }
+    }
+    return writableFallback();
+  }
+
+  load() {
+    let raw = null;
+    try {
+      raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+    } catch (e) {
+      if (e.code !== 'ENOENT') log(`CFG 读取失败 ${this.file}: ${e.message}`);
+    }
+    const merged = { ...DEFAULTS };
+    if (raw && typeof raw === 'object') {
+      for (const [k, v] of Object.entries(raw)) {
+        if (k === 'providers') continue;
+        if (!(k in SETTING_TYPES)) continue;
+        if (SETTING_TYPES[k] === 'number') {
+          const n = Number(v);
+          if (Number.isFinite(n)) merged[k] = n;
+        } else if (SETTING_TYPES[k] === 'boolean') {
+          merged[k] = Boolean(v);
+        } else {
+          merged[k] = v === null ? '' : String(v);
+        }
+      }
+      const providers = {};
+      const list = Array.isArray(raw.providers)
+        ? raw.providers.map((p) => [p && p.id, p])
+        : Object.entries(raw.providers || {});
+      for (const [k, v] of list) {
+        const p = normalizeProvider(v, k);
+        if (p) providers[p.id] = p;
+      }
+      merged.providers = providers;
+      if (raw.raceMode === true && raw.mode === undefined) merged.mode = 'race';
+    }
+    this.applyEnv(merged);
+    this.data = merged;
+    this.loadedAt = Date.now();
+    if (!Object.keys(merged.providers).length) {
+      log(`CFG ${this.file} 没有提供商配置（首次启动可访问管理页添加，或挂载 keys.json）`);
+    }
+    return this.data;
+  }
+
+  applyEnv(cfg) {
+    const map = {
+      PORT: 'port', MANAGE_PORT: 'managePort', BIND: 'bind', ACCESS_KEY: 'accessKey',
+      MODE: 'mode', MAX_RETRIES: 'maxRetries', UPSTREAM_TIMEOUT_MS: 'upstreamTimeoutMs',
+      OVERALL_TIMEOUT_MS: 'overallTimeoutMs', LOG_KEEP_DAYS: 'logKeepDays', LOG_MAX_MB: 'logMaxMB',
+      INCLUDE_USAGE: 'includeUsage', DEFAULT_PROVIDER: 'defaultProvider',
+    };
+    for (const [env, key] of Object.entries(map)) {
+      const v = process.env[env];
+      if (v === undefined || v === '') continue;
+      if (SETTING_TYPES[key] === 'number') {
+        const n = Number(v);
+        if (Number.isFinite(n)) cfg[key] = n;
+      } else if (SETTING_TYPES[key] === 'boolean') {
+        cfg[key] = v !== '0' && v.toLowerCase() !== 'false';
+      } else {
+        cfg[key] = v;
+      }
+    }
+    if (process.env.PROVIDERS_JSON) {
+      try {
+        const parsed = JSON.parse(process.env.PROVIDERS_JSON);
+        const providers = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          const p = normalizeProvider(v, k);
+          if (p) providers[p.id] = p;
+        }
+        cfg.providers = providers;
+        log(`CFG PROVIDERS_JSON 载入 ${Object.keys(providers).length} 个提供商`);
+      } catch (e) {
+        log(`CFG PROVIDERS_JSON 解析失败: ${e.message}`);
+      }
+    }
+    if (process.env.PROVIDER_KEYS) {
+      // "sensenova=sk-1,sk-2;agnes=sk-3"
+      for (const group of process.env.PROVIDER_KEYS.split(';')) {
+        const [pidRaw, listRaw] = group.split('=');
+        const pid = (pidRaw || '').trim();
+        if (!pid || !listRaw) continue;
+        const p = cfg.providers[pid];
+        if (!p) continue;
+        const have = new Set(p.keys.map((k) => k.key));
+        let added = 0;
+        for (const k of listRaw.split(',').map((s) => s.trim()).filter(Boolean)) {
+          if (have.has(k)) continue;
+          p.keys.push({ key: k, weight: 1, enabled: true, label: `env-${p.keys.length + 1}` });
+          added++;
+        }
+        cfg.providers[pid] = withDerived(p);
+        log(`CFG ${pid} 从环境变量追加 ${added} 个密钥`);
+      }
+    }
+  }
+
+  get() { return this.data; }
+
+  providers() { return Object.values(this.data.providers); }
+
+  provider(id) { return this.data.providers[id] || null; }
+
+  save() {
+    const out = { ...this.data, providers: {} };
+    for (const [id, p] of Object.entries(this.data.providers)) out.providers[id] = rawProvider(p);
+    const tmp = `${this.file}.tmp`;
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify(out, null, 2), 'utf8');
+      fs.renameSync(tmp, this.file);
+      return true;
+    } catch (e) {
+      log(`CFG 保存失败 ${this.file}: ${e.message}`);
+      return false;
+    }
+  }
+
+  reload() {
+    const cfg = this.load();
+    log(`CFG 重新加载 ${this.file}：${Object.keys(cfg.providers).length} 个提供商`);
+    return cfg;
+  }
+
+  update(patch) {
+    const applied = {};
+    for (const [k, v] of Object.entries(patch || {})) {
+      if (!(k in SETTING_TYPES)) continue;
+      let val = v;
+      const bound = SETTING_BOUNDS[k];
+      if (bound && SETTING_TYPES[k] === 'number') {
+        const n = Number(val);
+        if (Number.isFinite(n)) val = Math.min(bound[1], Math.max(bound[0], n));
+      }
+      this.data[k] = val;
+      applied[k] = val;
+    }
+    if (Object.keys(applied).length) this.save();
+    log(`CFG 更新 ${JSON.stringify(applied)}`);
+    return applied;
+  }
+
+  addKey(pid, { key, label = '', weight = 1 }) {
+    const p = this.data.providers[pid];
+    if (!p) throw new Error(`unknown provider ${pid}`);
+    const k = String(key).trim();
+    if (p.keys.some((x) => x.key === k)) return { dupe: true, keyId: keyIdOf(k) };
+    p.keys.push({
+      key: k,
+      weight: Math.max(0, Math.min(1000, Number(weight) || 1)),
+      enabled: true,
+      label: String(label || `key-${p.keys.length + 1}`).slice(0, 40),
+    });
+    this.data.providers[pid] = withDerived(p);
+    this.save();
+    log(`CFG ${pid} 新增密钥 ${maskKey(k)}`);
+    return { keyId: keyIdOf(k), masked: maskKey(k) };
+  }
+
+  updateKey(pid, keyId, patch, moveTo) {
+    const p = this.data.providers[pid];
+    if (!p) throw new Error(`unknown provider ${pid}`);
+    const idx = p.keyList.findIndex((k) => k.keyId === keyId);
+    if (idx < 0) throw new Error('unknown key');
+    const entry = p.keys[idx];
+
+    if (moveTo && moveTo !== pid) {
+      const target = this.data.providers[moveTo];
+      if (!target) throw new Error(`unknown provider ${moveTo}`);
+      p.keys.splice(idx, 1);
+      target.keys.push(entry);
+      this.data.providers[pid] = withDerived(p);
+      this.data.providers[moveTo] = withDerived(target);
+      this.save();
+      log(`CFG 密钥 ${keyId} 从 ${pid} 迁移到 ${moveTo}`);
+      return { keyId, provider: moveTo };
+    }
+
+    if (patch.weight !== undefined) entry.weight = patch.weight;
+    if (patch.label !== undefined) entry.label = patch.label;
+    if (patch.enabled !== undefined) entry.enabled = Boolean(patch.enabled);
+    this.data.providers[pid] = withDerived(p);
+    this.save();
+    return { keyId, provider: pid, weight: entry.weight, label: entry.label, enabled: entry.enabled };
+  }
+
+  removeKey(pid, keyId) {
+    const p = this.data.providers[pid];
+    if (!p) throw new Error(`unknown provider ${pid}`);
+    const idx = p.keyList.findIndex((k) => k.keyId === keyId);
+    if (idx < 0) throw new Error('unknown key');
+    const [gone] = p.keys.splice(idx, 1);
+    this.data.providers[pid] = withDerived(p);
+    this.save();
+    log(`CFG ${pid} 删除密钥 ${maskKey(gone.key)}`);
+    return true;
+  }
+}
+
+module.exports = {
+  Config, DEFAULTS, SETTING_TYPES, SETTING_BOUNDS, maskKey, keyIdOf, normalizeProvider, withDerived,
+};

@@ -1,0 +1,35 @@
+# 绿联 DXP 4300 Plus（及大部分 NAS）请保持 host 网络：
+# 默认 bridge 模式下容器出网常被静默丢包，表现为"上游请求 8 秒零回包"。
+services:
+  keypool:
+    image: ghcr.io/fanmu95/keypool-gateway:latest
+    container_name: keypool-gateway
+    restart: unless-stopped
+    network_mode: host          # 关键：host 网络才稳
+    environment:
+      - TZ=Asia/Shanghai
+      - DATA_DIR=/data
+      - PORT=9119               # OpenAI 兼容网关
+      - MANAGE_PORT=9120        # 管理面板 / API
+      # - ACCESS_KEY=your-token # 设了就必须带 Authorization: Bearer your-token
+      # - MODE=normal           # normal | race（竞速：同一请求并发打多个 key）
+      # - INCLUDE_USAGE=1       # 上游支持 stream_options 时打开，可统计流式 token
+    volumes:
+      - ./data:/data            # keys.json / 日志 / 指标都落在这里
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9120/api/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# 如果坚持 bridge 网络，改成下面这样（需要自己映射端口）：
+#   ports:
+#     - "9119:9119"
+#     - "9120:9120"
+#   network_mode: bridge

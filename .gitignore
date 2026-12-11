@@ -1,0 +1,16 @@
+# 密钥与运行时数据绝不入库
+keys.json
+data/
+*.log
+*.jsonl
+
+node_modules/
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 本地临时
+tmp/
+*.bak

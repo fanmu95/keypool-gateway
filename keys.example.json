@@ -1,0 +1,54 @@
+{
+  "port": 9119,
+  "managePort": 9120,
+  "bind": "0.0.0.0",
+  "accessKey": "change-me-before-exposing",
+  "defaultProvider": "sensenova",
+  "mode": "normal",
+  "maxRetries": 12,
+  "retryDelayMs": 0,
+  "upstreamTimeoutMs": 60000,
+  "overallTimeoutMs": 300000,
+  "cooldown429Ms": 2000,
+  "cooldownMaxMs": 60000,
+  "breakerFails": 6,
+  "breakerCooldownMs": 15000,
+  "includeUsage": false,
+  "logKeepDays": 7,
+  "logMaxMB": 8,
+  "providers": {
+    "sensenova": {
+      "name": "商汤 SenseNova",
+      "enabled": true,
+      "targetUrl": "https://token.sensenova.cn",
+      "prefix": "/sn",
+      "authHeader": "authorization",
+      "authPrefix": "Bearer ",
+      "modelsPath": "/v1/models",
+      "headers": {},
+      "models": [],
+      "modelOverrides": {},
+      "disabledModels": {},
+      "keys": [
+        { "key": "sk-REPLACE-ME-1", "label": "main", "weight": 1, "enabled": true },
+        { "key": "sk-REPLACE-ME-2", "label": "backup", "weight": 1, "enabled": true }
+      ]
+    },
+    "agnes": {
+      "name": "Agnes Hub",
+      "enabled": false,
+      "targetUrl": "https://apihub.agnes-ai.com",
+      "prefix": "/agnes",
+      "authHeader": "authorization",
+      "authPrefix": "Bearer ",
+      "modelsPath": "/v1/models",
+      "headers": {},
+      "models": [],
+      "modelOverrides": {},
+      "disabledModels": {},
+      "keys": [
+        { "key": "sk-REPLACE-ME-3", "label": "only", "weight": 1, "enabled": true }
+      ]
+    }
+  }
+}

@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>keypool · 密钥池网关</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111318'/%3E%3Cpath d='M9 21V11l7 6 7-6v10' stroke='%234EA8DE' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="tokens.css" />
+<link rel="stylesheet" href="components.css" />
+<link rel="stylesheet" href="app.css" />
+</head>
+<body class="canvas">
+<div class="kp-shell">
+
+  <!-- ── 侧栏 ───────────────────────────────────────────── -->
+  <aside class="kp-side">
+    <div class="kp-brand">
+      <span class="kp-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round"><path d="M5 18V6l7 6 7-6v12"/></svg>
+      </span>
+      <span class="kp-brand-text">
+        <strong>keypool</strong>
+        <em>多密钥网关</em>
+      </span>
+    </div>
+
+    <nav class="kp-nav" id="nav" aria-label="主导航">
+      <button class="kp-nav-item is-active" data-view="overview">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h5l2 6 4-14 2 8h5"/></svg>
+        <span>总览</span>
+      </button>
+      <button class="kp-nav-item" data-view="keys">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M15.5 12v2.5"/></svg>
+        <span>密钥</span>
+        <span class="kp-nav-count" id="nav-keys">0</span>
+      </button>
+      <button class="kp-nav-item" data-view="providers">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg>
+        <span>提供商</span>
+        <span class="kp-nav-count" id="nav-providers">0</span>
+      </button>
+      <button class="kp-nav-item" data-view="settings">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+        <span>设置</span>
+      </button>
+      <button class="kp-nav-item" data-view="logs">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h12M4 19h8"/></svg>
+        <span>日志</span>
+      </button>
+    </nav>
+
+    <div class="kp-side-foot">
+      <div class="kp-health">
+        <span class="dot is-live" id="live-dot"></span>
+        <span id="live-text">连接中…</span>
+      </div>
+      <div class="kp-mono kp-dim" id="side-meta">v2.0.0</div>
+    </div>
+  </aside>
+
+  <!-- ── 主区 ───────────────────────────────────────────── -->
+  <main class="kp-main">
+
+    <header class="kp-top">
+      <div class="kp-crumbs">
+        <span class="kp-faint">keypool</span>
+        <span class="sep">/</span>
+        <h1 id="view-title">总览</h1>
+      </div>
+      <div class="kp-top-actions">
+        <div class="segmented" id="window">
+          <button class="seg is-active" data-win="120000">2 分钟</button>
+          <button class="seg" data-win="900000">15 分钟</button>
+          <button class="seg" data-win="3600000">1 小时</button>
+        </div>
+        <span class="badge is-mono" id="mode-badge">normal</span>
+        <button class="btn btn-secondary is-sm" id="btn-refresh" type="button">刷新</button>
+      </div>
+    </header>
+
+    <div class="kp-body">
+
+      <!-- 总览 -->
+      <section class="kp-view" data-view-panel="overview">
+        <div class="kp-stats">
+          <article class="card kp-stat">
+            <div class="stat-label">请求数</div>
+            <div class="stat-value num" id="s-req">0</div>
+            <div class="kp-stat-foot"><span id="s-ok">0</span> 成功 · <span id="s-fail">0</span> 失败</div>
+          </article>
+          <article class="card kp-stat">
+            <div class="stat-label">成功率</div>
+            <div class="stat-value num" id="s-rate">—</div>
+            <div class="kp-stat-foot">尝试 <span id="s-attempts">0</span> 次 · 429 <span id="s-429">0</span></div>
+          </article>
+          <article class="card kp-stat">
+            <div class="stat-label">首字节 p50</div>
+            <div class="stat-value num" id="s-ttfb">—</div>
+            <div class="kp-stat-foot">p90 <span id="s-ttfb90">—</span> · 总耗时 p50 <span id="s-total">—</span></div>
+          </article>
+          <article class="card kp-stat">
+            <div class="stat-label">吞吐</div>
+            <div class="stat-value num" id="s-tps">0</div>
+            <div class="kp-stat-foot">tok/s · 累计 <span id="s-tokens">0</span> tok</div>
+          </article>
+        </div>
+
+        <article class="card kp-chart-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">请求与延迟</div>
+              <div class="card-sub" id="chart-sub">按 2 秒分桶 · 柱=请求数 · 线=首字节 p50</div>
+            </div>
+            <div class="kp-legend">
+              <span class="kp-key"><i class="kp-swatch is-bar"></i>请求</span>
+              <span class="kp-key"><i class="kp-swatch is-line"></i>首字节</span>
+            </div>
+          </div>
+          <div class="kp-chart-wrap">
+            <svg class="kp-chart" id="chart" viewBox="0 0 640 140" preserveAspectRatio="none" role="img"
+                 aria-label="请求数与延迟趋势"></svg>
+          </div>
+        </article>
+
+        <div class="kp-cols">
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">提供商</div>
+              <button class="btn btn-ghost is-sm" data-goto="providers" type="button">管理</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table kp-tbl-provider">
+                <thead>
+                  <tr>
+                    <th>名称</th><th>前缀</th><th class="cell num">可用 key</th>
+                    <th class="cell num">请求</th><th class="cell num">429</th><th class="cell num">首字节</th>
+                  </tr>
+                </thead>
+                <tbody id="tbl-providers"></tbody>
+              </table>
+            </div>
+            <div class="kp-facts" id="facts">
+              <div class="kp-fact"><span>模式</span><b id="f-mode">normal</b></div>
+              <div class="kp-fact"><span>上游超时</span><b id="f-upstream">60s</b></div>
+              <div class="kp-fact"><span>429 冷却</span><b id="f-cool">2s</b></div>
+              <div class="kp-fact"><span>重试上限</span><b id="f-retries">12</b></div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">最近请求</div>
+              <span class="card-sub" id="req-sub">—</span>
+            </div>
+            <div class="table-wrap kp-scroll">
+              <table class="table kp-tbl-recent">
+                <thead>
+                  <tr>
+                    <th>时间</th><th>模型</th><th>key</th><th class="cell num">状态</th>
+                    <th class="cell num">首字节</th><th class="cell num">总耗时</th>
+                  </tr>
+                </thead>
+                <tbody id="tbl-recent"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 密钥 -->
+      <section class="kp-view" data-view-panel="keys" hidden>
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">密钥池</div>
+              <div class="card-sub">权重决定轮询占比 · 冷却中的 key 自动跳过 · 可单发探活</div>
+            </div>
+            <div class="kp-inline-form">
+              <select class="select is-sm" id="add-provider" aria-label="提供商"></select>
+              <input class="input is-sm" id="add-key" placeholder="sk-..." aria-label="新密钥" autocomplete="off" />
+              <input class="input is-sm kp-w-label" id="add-label" placeholder="标签" aria-label="标签" autocomplete="off" />
+              <button class="btn btn-primary is-sm" id="btn-add-key" type="button">添加</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table kp-tbl-keys">
+              <thead>
+                <tr>
+                  <th>密钥</th><th>提供商</th><th class="cell num">权重</th><th>状态</th>
+                  <th class="cell num">请求</th><th class="cell num">429</th><th class="cell num">tok</th>
+                  <th class="cell num">首字节</th><th class="cell">探活</th><th class="cell"></th>
+                </tr>
+              </thead>
+              <tbody id="tbl-keys"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- 提供商 -->
+      <section class="kp-view" data-view-panel="providers" hidden>
+        <div class="kp-grid" id="provider-cards"></div>
+        <div class="notice is-quiet kp-note">
+          <div class="notice-title">接入方式</div>
+          <div class="kp-mono kp-dim" id="base-hint">—</div>
+        </div>
+      </section>
+
+      <!-- 设置 -->
+      <section class="kp-view" data-view-panel="settings" hidden>
+        <div class="kp-cols">
+          <article class="card">
+            <div class="card-head"><div class="card-title">调度</div></div>
+            <div class="card-body kp-form">
+              <div class="field">
+                <label class="label" for="set-mode">模式</label>
+                <div class="select-wrap">
+                  <select class="select" id="set-mode">
+                    <option value="normal">normal · 轮询（推荐）</option>
+                    <option value="race">race · 竞速（并发打多 key）</option>
+                  </select>
+                </div>
+                <div class="hint">竞速更快但更耗配额，仅在首字节敏感时开。</div>
+              </div>
+              <div class="field"><label class="label" for="set-retries">单请求最多尝试</label>
+                <input class="input" id="set-retries" type="number" min="1" max="60" /></div>
+              <div class="field"><label class="label" for="set-upstream">上游超时（ms）</label>
+                <input class="input" id="set-upstream" type="number" min="2000" max="600000" /></div>
+              <div class="field"><label class="label" for="set-overall">整体预算（ms）</label>
+                <input class="input" id="set-overall" type="number" min="5000" max="1800000" /></div>
+              <div class="field"><label class="label" for="set-cool">429 冷却基数（ms）</label>
+                <input class="input" id="set-cool" type="number" min="100" max="300000" /></div>
+              <div class="field"><label class="label" for="set-breaker">熔断阈值（连续失败）</label>
+                <input class="input" id="set-breaker" type="number" min="1" max="100" /></div>
+            </div>
+            <div class="card-foot">
+              <button class="btn btn-primary" id="btn-save" type="button">保存设置</button>
+              <span class="hint" id="save-hint">改动会写回配置文件</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head"><div class="card-title">访问与运行</div></div>
+            <div class="card-body kp-form">
+              <div class="field">
+                <label class="label" for="set-access">访问令牌</label>
+                <input class="input" id="set-access" placeholder="留空则不限" autocomplete="off" />
+                <div class="hint">设置后客户端需带 Authorization: Bearer &lt;令牌&gt;。</div>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="kp-strong">统计流式 token</div>
+                  <div class="hint">上游支持 stream_options 时才开。</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="set-usage" /><span></span></label>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="kp-strong">网关地址</div>
+                  <div class="hint kp-mono" id="gw-url">—</div>
+                </div>
+                <button class="btn btn-secondary is-sm" id="btn-copy" type="button">复制</button>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="kp-strong">配置文件</div>
+                  <div class="hint kp-mono" id="cfg-path">—</div>
+                </div>
+                <button class="btn btn-secondary is-sm" id="btn-reload" type="button">重载</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 日志 -->
+      <section class="kp-view" data-view-panel="logs" hidden>
+        <article class="card kp-log-card">
+          <div class="card-head">
+            <div class="card-title">运行日志</div>
+            <div class="kp-inline-form">
+              <label class="switch kp-switch-inline">
+                <input type="checkbox" id="log-follow" checked /><span></span>
+                <em>跟随</em>
+              </label>
+              <button class="btn btn-secondary is-sm" id="btn-log-refresh" type="button">刷新</button>
+            </div>
+          </div>
+          <div class="terminal kp-terminal">
+            <div class="term-body kp-term-body" id="log-body"></div>
+          </div>
+        </article>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<div class="toast-stack" id="toasts" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,316 @@
+/* 设计系统「黑曜 Obsidian」的设计变量：工程团队、效率软件、项目管理、AI 智能体工作台。
+   深冷石墨黑的四级台阶、1px 发丝冷边、钛白主操作、一点冷钴青；高密度但不拥挤。
+   用法：每屏先 <link rel="stylesheet" href="tokens.css">，再 link components.css；<body class="canvas"> 铺底色和默认字体。
+   两套主题：默认「黑曜」（:root 或 data-theme="dark"）；data-theme="light" 是「白昼实验室」。
+   任何元素都能挂 data-theme，局部换主题时组件不用改。 */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* 台阶：画布 → 表面 → 次表面 → 抬升。层级靠这四级灰和发丝边，不靠阴影 */
+  --color-bg: #0A0B0E;              /* 画布：整页、应用外框 */
+  --color-surface: #111318;         /* 表面：列表、面板、卡片 */
+  --color-surface-2: #171A21;       /* 次表面：输入框、分段槽、表头、分组头 */
+  --color-surface-3: #1E222B;       /* 抬升：悬停行、选中的导航、按下的分段 */
+  --color-sunken: #0D0F13;          /* 凹陷：代码、Diff、日志 */
+  --color-popover: #15181E;         /* 浮层：命令面板、菜单、轻提示 */
+  --color-raised: #272B35;          /* 凸起：分段控件里按下的那一格、滑块手柄底 */
+
+  /* 文字三档 */
+  --color-text: #E6E8EC;           /* 正文（对 bg 16.0:1，对 surface 15.2:1） */
+  --color-muted: #9BA1AD;           /* 次要：元信息、说明、未选中的导航（对 surface 7.2:1） */
+  --color-faint: #7E8595;           /* 弱：占位字、行号、禁用（对 surface 5.0:1、对 surface-2 4.7:1） */
+
+  /* 发丝边 */
+  --color-line: rgb(255 255 255 / 0.08);     /* 默认 1px 冷边：行分隔、卡片、面板 */
+  --color-line-2: rgb(255 255 255 / 0.12);   /* 控件边：输入框、次按钮、键帽 */
+  --color-line-strong: #5C6372;              /* 勾选框、单选框外圈（对 surface 3.1:1） */
+
+  /* 主操作：精密钛白配深墨字 */
+  --color-primary: #F1F5F9;         /* 主按钮、选中态、焦点下划线（深墨字 18.0:1） */
+  --color-primary-hover: #FFFFFF;
+  --color-primary-active: #D8DEE6;
+  --color-primary-ink: #0A0B0E;
+  --color-primary-soft: rgb(241 245 249 / 0.08);
+
+  /* 点缀：冷钴青。只给链接、焦点、选中行标记、进行中的 AI 步骤 */
+  --color-accent: #4EA8DE;          /* 对 surface 7.1:1，在浅底 accent-soft 上 5.7:1 */
+  --color-accent-hover: #6BB8E6;
+  --color-accent-soft: rgb(78 168 222 / 0.14);
+  --color-accent-line: rgb(78 168 222 / 0.42);
+  --color-accent-ink: #0A0B0E;      /* 钴青底上的字（7.5:1） */
+  --color-selection: rgb(78 168 222 / 0.30);
+
+  /* 语义：翠绿 / 琥珀 / 绯红 / 冷灰。软底配同色字，实心底配深墨字 */
+  --color-success: #4CC38A;         /* 完成、通过、新增（对 surface 8.4:1） */
+  --color-success-soft: rgb(76 195 138 / 0.12);
+  --color-success-line: rgb(76 195 138 / 0.34);
+  --color-warning: #E5A443;         /* 进行中、待确认、慢（8.6:1） */
+  --color-warning-soft: rgb(229 164 67 / 0.12);
+  --color-warning-line: rgb(229 164 67 / 0.34);
+  --color-danger: #F0616D;          /* 失败、阻塞、删除（5.9:1；软底上 5.1:1） */
+  --color-danger-soft: rgb(240 97 109 / 0.12);
+  --color-danger-line: rgb(240 97 109 / 0.36);
+  --color-danger-ink: #0A0B0E;      /* 绯红实心底上的字（6.2:1） */
+  --color-info: #8B93A1;            /* 冷灰：一般通知、已取消、系统事件（6.0:1） */
+  --color-info-soft: rgb(139 147 161 / 0.14);
+  --color-info-line: rgb(139 147 161 / 0.32);
+
+  --color-inverse: #E6E8EC;         /* 反色：极少用，给需要跳出来的一句话 */
+  --color-inverse-ink: #0A0B0E;
+  --color-overlay: rgb(5 6 8 / 0.72);
+  --color-focus: #4EA8DE;           /* 焦点：2px 钴青描边，离开元素 2px */
+
+  /* 标签色：议题标签、团队、头像底。都在 surface 上 ≥ 7:1 */
+  --hue-red: #F0616D;
+  --hue-amber: #E5A443;
+  --hue-green: #4CC38A;
+  --hue-cyan: #4EA8DE;
+  --hue-teal: #3CC4B4;
+  --hue-steel: #8EA3BF;
+  --hue-sand: #C8B08A;
+
+  /* 状态与优先级 */
+  --status-backlog: #6E7482;
+  --status-todo: #9BA1AD;
+  --status-progress: #E5A443;
+  --status-review: #4EA8DE;
+  --status-done: #4CC38A;
+  --status-canceled: #6E7482;
+  --prio-urgent: #F0616D;
+  --prio-on: #C3C8D1;               /* 优先级竖条点亮 */
+  --prio-off: #3A3F4A;              /* 优先级竖条未点亮 */
+
+  /* Diff */
+  --diff-add-bg: rgb(76 195 138 / 0.10);
+  --diff-add-gutter: rgb(76 195 138 / 0.18);
+  --diff-add-word: rgb(76 195 138 / 0.30);
+  --diff-add-sign: #4CC38A;
+  --diff-del-bg: rgb(240 97 109 / 0.10);
+  --diff-del-gutter: rgb(240 97 109 / 0.18);
+  --diff-del-word: rgb(240 97 109 / 0.32);
+  --diff-del-sign: #F0616D;
+  --diff-hunk-bg: rgb(78 168 222 / 0.07);
+  --diff-hunk-ink: #82A9C6;
+
+  /* 代码高亮：降饱和，核心语法在 sunken 上 ≥ 9:1，标点 ≥ 7.3:1，注释 ≥ 5.6:1 */
+  --syn-keyword: #F0A0A8;
+  --syn-string: #9DD8A8;
+  --syn-fn: #7CC4EE;
+  --syn-number: #E9B872;
+  --syn-type: #8FD3CB;
+  --syn-comment: #848B9B;
+  --syn-punct: #9BA1AD;
+  --syn-prop: #C3CAD5;
+
+  /* 终端：两套主题里都是黑底 */
+  --term-bg: #07080A;
+  --term-text: #D5D9E0;
+  --term-dim: #848B9B;
+  --term-prompt: #4EA8DE;
+  --term-ok: #4CC38A;
+  --term-warn: #E5A443;
+  --term-err: #F0616D;
+  --term-line: rgb(255 255 255 / 0.08);
+
+  /* 阴影：暗色下阴影几乎看不见，所以浮层 = 发丝边 + 顶部一道内高光 + 深投影 */
+  --highlight-top: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --shadow-xs: 0 1px 0 rgb(0 0 0 / 0.40);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.40), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --shadow-md: 0 0 0 1px rgb(255 255 255 / 0.06), 0 8px 24px -6px rgb(0 0 0 / 0.60), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --shadow-lg: 0 0 0 1px rgb(255 255 255 / 0.07), 0 24px 64px -16px rgb(0 0 0 / 0.78), 0 2px 6px rgb(0 0 0 / 0.40), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --ring-focus: 0 0 0 1px var(--color-bg), 0 0 0 3px rgb(78 168 222 / 0.55);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* 白昼实验室：冷白台阶，台阶方向反过来（越抬升越浅灰），主操作换成石墨 */
+  --color-bg: #F7F8FA;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #F1F3F6;
+  --color-surface-3: #E8EBF0;
+  --color-sunken: #F3F4F7;
+  --color-popover: #FFFFFF;
+  --color-raised: #FFFFFF;
+
+  --color-text: #0F1115;           /* 对 surface 18.9:1 */
+  --color-muted: #555D6B;           /* 对 surface 6.6:1，对 surface-2 5.9:1 */
+  --color-faint: #646B78;           /* 对 surface 5.4:1、对 surface-2 4.8:1 */
+
+  --color-line: rgb(15 17 21 / 0.08);
+  --color-line-2: rgb(15 17 21 / 0.13);
+  --color-line-strong: #8C93A0;     /* 对 surface 3.1:1 */
+
+  --color-primary: #0F1115;         /* 石墨主按钮，冷白字 18.1:1 */
+  --color-primary-hover: #262A33;
+  --color-primary-active: #000000;
+  --color-primary-ink: #F8FAFC;
+  --color-primary-soft: rgb(15 17 21 / 0.06);
+
+  --color-accent: #0B6FAA;          /* 对 surface 5.4:1，在 accent-soft 上 4.7:1 */
+  --color-accent-hover: #095E91;
+  --color-accent-soft: rgb(11 111 170 / 0.10);
+  --color-accent-line: rgb(11 111 170 / 0.36);
+  --color-accent-ink: #FFFFFF;      /* 5.4:1 */
+  --color-selection: rgb(11 111 170 / 0.20);
+
+  --color-success: #167A52;         /* 5.3:1 */
+  --color-success-soft: rgb(22 122 82 / 0.10);
+  --color-success-line: rgb(22 122 82 / 0.32);
+  --color-warning: #9A5B06;         /* 5.4:1 */
+  --color-warning-soft: rgb(154 91 6 / 0.10);
+  --color-warning-line: rgb(154 91 6 / 0.32);
+  --color-danger: #C0313D;          /* 5.6:1 */
+  --color-danger-soft: rgb(192 49 61 / 0.09);
+  --color-danger-line: rgb(192 49 61 / 0.32);
+  --color-danger-ink: #FFFFFF;
+  --color-info: #5B6473;            /* 6.0:1 */
+  --color-info-soft: rgb(91 100 115 / 0.10);
+  --color-info-line: rgb(91 100 115 / 0.30);
+
+  --color-inverse: #0F1115;
+  --color-inverse-ink: #F8FAFC;
+  --color-overlay: rgb(15 17 21 / 0.36);
+  --color-focus: #0B6FAA;
+
+  --hue-red: #C0313D;
+  --hue-amber: #9A5B06;
+  --hue-green: #167A52;
+  --hue-cyan: #0B6FAA;
+  --hue-teal: #0B766C;
+  --hue-steel: #4F6584;
+  --hue-sand: #85693A;
+
+  --status-backlog: #868D99;
+  --status-todo: #555D6B;
+  --status-progress: #B86E08;
+  --status-review: #0B6FAA;
+  --status-done: #167A52;
+  --status-canceled: #868D99;
+  --prio-urgent: #C0313D;
+  --prio-on: #2B303A;
+  --prio-off: #CDD2DA;
+
+  --diff-add-bg: rgb(22 122 82 / 0.08);
+  --diff-add-gutter: rgb(22 122 82 / 0.14);
+  --diff-add-word: rgb(22 122 82 / 0.22);
+  --diff-add-sign: #167A52;
+  --diff-del-bg: rgb(192 49 61 / 0.07);
+  --diff-del-gutter: rgb(192 49 61 / 0.13);
+  --diff-del-word: rgb(192 49 61 / 0.20);
+  --diff-del-sign: #C0313D;
+  --diff-hunk-bg: rgb(11 111 170 / 0.06);
+  --diff-hunk-ink: #3F6684;
+
+  --syn-keyword: #B42F45;
+  --syn-string: #1C7A44;
+  --syn-fn: #0B6FAA;
+  --syn-number: #9A5B06;
+  --syn-type: #0B766C;
+  --syn-comment: #5B6270;
+  --syn-punct: #555D6B;
+  --syn-prop: #2B303A;
+
+  /* 终端照旧黑底：浅色界面里它就是一块「窗口里的窗口」 */
+  --term-bg: #0F1115;
+  --term-text: #D5D9E0;
+  --term-dim: #7A8190;
+  --term-prompt: #6BB8E6;
+  --term-ok: #4CC38A;
+  --term-warn: #E5A443;
+  --term-err: #F0616D;
+  --term-line: rgb(255 255 255 / 0.08);
+
+  --highlight-top: inset 0 1px 0 rgb(255 255 255 / 0.6);
+  --shadow-xs: 0 1px 0 rgb(15 17 21 / 0.05);
+  --shadow-sm: 0 1px 2px rgb(15 17 21 / 0.08);
+  --shadow-md: 0 0 0 1px rgb(15 17 21 / 0.06), 0 8px 24px -8px rgb(15 17 21 / 0.18);
+  --shadow-lg: 0 0 0 1px rgb(15 17 21 / 0.07), 0 24px 56px -16px rgb(15 17 21 / 0.28), 0 2px 6px rgb(15 17 21 / 0.06);
+  --ring-focus: 0 0 0 1px var(--color-surface), 0 0 0 3px rgb(11 111 170 / 0.40);
+}
+
+:root {
+  /* 字体：系统字体栈，零网络字体。等宽给编号、哈希、代码、时间、数字列 */
+  --font-sans: system-ui, -apple-system, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+  --numeric: tabular-nums;          /* 所有数字等宽：列表、计数、时间、表格 */
+
+  /* 字号阶梯：界面基准 13px，密度优先；标题按约 1.25–1.4 倍跳档 */
+  --text-2xs: 12px;   /* 键帽、徽章、分组小标题 */
+  --text-xs: 12px;    /* 元信息、标签、表头 */
+  --text-sm: 13px;    /* 界面正文、列表行、按钮（默认） */
+  --text-md: 14px;    /* 表单值、对话正文 */
+  --text-lg: 16px;    /* 面板标题 */
+  --text-xl: 20px;    /* 页面标题 */
+  --text-2xl: 24px;
+  --text-3xl: 32px;   /* 区块大标题 */
+  --text-4xl: 44px;
+  --text-5xl: 64px;   /* 封面 */
+  --text-code: 12.5px;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --leading-none: 1;
+  --leading-tight: 1.2;
+  --leading-snug: 1.4;
+  --leading-normal: 1.55;
+  --leading-relaxed: 1.7;
+  --leading-code: 1.65;
+
+  --tracking-tight: -0.02em;        /* 20px 以上的标题 */
+  --tracking-tighter: -0.035em;     /* 44px 以上 */
+  --tracking-caps: 0.06em;          /* 全大写小标题、分组名 */
+
+  /* 间距：4px 基准，2 和 6 只给控件内部 */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+
+  /* 圆角：三档，克制紧凑 */
+  --radius-sm: 4px;   /* 键帽、徽章、勾选框、分段里的按钮 */
+  --radius-md: 6px;   /* 按钮、输入框、列表行、导航项 */
+  --radius-lg: 8px;   /* 卡片、面板、命令面板、菜单 */
+  --radius-full: 999px;  /* 头像、标签胶囊、状态圆环 */
+
+  /* 控件高度：密度从这里调 */
+  --control-xs: 20px;
+  --control-sm: 24px;
+  --control-md: 28px;   /* 默认按钮、导航项 */
+  --control-lg: 32px;   /* 表单输入框 */
+  --control-xl: 40px;   /* 命令面板输入行 */
+  --row-h: 36px;        /* 列表行、命令面板条目 */
+  --row-h-compact: 32px;
+  --sidebar-w: 232px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+
+  /* 动效：短、准、无回弹 */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-1: 90ms;      /* 悬停、按下 */
+  --dur-2: 160ms;     /* 展开、切换 */
+  --dur-3: 240ms;     /* 浮层进出 */
+
+  /* 叠放层级 */
+  --z-sticky: 10;
+  --z-dropdown: 20;
+  --z-overlay: 40;
+  --z-palette: 50;
+  --z-toast: 60;
+  --z-tooltip: 70;
+}
