@@ -155,6 +155,7 @@ function rawProvider(p) {
 function configCandidates() {
   const out = [];
   if (process.env.CONFIG_FILE) out.push(process.env.CONFIG_FILE);
+  if (process.env.DATA_DIR) out.push(path.join(process.env.DATA_DIR, 'keys.json'));
   out.push('/data/keys.json');
   out.push(path.join(process.cwd(), 'data', 'keys.json'));
   out.push(path.join(process.cwd(), 'keys.json'));
@@ -163,7 +164,9 @@ function configCandidates() {
 }
 
 function writableFallback() {
-  const local = process.env.CONFIG_FILE || '/data/keys.json';
+  const local = process.env.CONFIG_FILE
+    || (process.env.DATA_DIR ? path.join(process.env.DATA_DIR, 'keys.json') : '')
+    || '/data/keys.json';
   try {
     fs.mkdirSync(path.dirname(local), { recursive: true });
     fs.accessSync(path.dirname(local), fs.constants.W_OK);
@@ -187,6 +190,9 @@ class Config {
   get SETTING_BOUNDS() { return SETTING_BOUNDS; }
 
   resolvePath() {
+    // 显式指定时以其为准：容器里 DATA_DIR 就是唯一的数据卷，别被镜像内的残留配置顶掉
+    if (process.env.CONFIG_FILE) return process.env.CONFIG_FILE;
+    if (process.env.DATA_DIR) return path.join(process.env.DATA_DIR, 'keys.json');
     for (const p of configCandidates()) {
       try { if (fs.existsSync(p)) return p; } catch { /* ignore */ }
     }
@@ -231,6 +237,7 @@ class Config {
     if (!Object.keys(merged.providers).length) {
       log(`CFG ${this.file} 没有提供商配置（首次启动可访问管理页添加，或挂载 keys.json）`);
     }
+    if (!fs.existsSync(this.file)) this.save();   // 首次启动先落一份模版，方便直接编辑/挂载
     return this.data;
   }
 
@@ -245,7 +252,7 @@ class Config {
     for (const [env, key] of Object.entries(map)) {
       const v = process.env[env];
       if (v === undefined || v === '') continue;
-      if (SETTING_TYPES[key] === 'number') {
+      if (SETTING_TYPES[key] === 'number' || key === 'port' || key === 'managePort') {
         const n = Number(v);
         if (Number.isFinite(n)) cfg[key] = n;
       } else if (SETTING_TYPES[key] === 'boolean') {
