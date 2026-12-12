@@ -367,7 +367,7 @@ print(client.chat.completions.create(
                 <div class="field"><label class="label" for="set-models-minutes">同步间隔（分钟，0 只手动）</label>
                   <input class="input" id="set-models-minutes" type="number" min="0" max="1440" /></div>
               </div>
-              <div class="hint">改写优先级：单模型规则 &gt; 提供商规则 &gt; 全局。改完记得点上方「保存设置」。</div>
+              <div class="hint">改写优先级：提供商规则 &gt; 全局默认；探测只记录该模型的上限，不会自动改写请求。</div>
             </div>
           </article>
         </div>
