@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { log } = require('./log');
+const { normReasoning, normEffort, normFormat } = require('./reasoning');
 
 function keyIdOf(key) {
   return crypto.createHash('sha1').update(String(key)).digest('hex').slice(0, 10);
@@ -35,6 +36,10 @@ const DEFAULTS = {
   raceDelayMs: 300,
   raceMaxKeys: 2,
   includeUsage: false,
+  effortForce: false,        // 全局强制改写思考程度
+  effortLevel: '',           // '' | minimal | low | medium | high | xhigh
+  modelsAutoFetch: false,    // 定时从上游拉模型列表
+  modelsFetchMinutes: 0,     // 0 = 只手动拉
   logKeepDays: 7,
   logMaxMB: 8,
   publicPort: 0,             // 0 = 与 port 相同；容器映射端口时填宿主端口
@@ -57,6 +62,10 @@ const SETTING_TYPES = {
   raceDelayMs: 'number',
   raceMaxKeys: 'number',
   includeUsage: 'boolean',
+  effortForce: 'boolean',
+  effortLevel: 'string',
+  modelsAutoFetch: 'boolean',
+  modelsFetchMinutes: 'number',
   logKeepDays: 'number',
   logMaxMB: 'number',
   publicPort: 'number',
@@ -76,6 +85,7 @@ const SETTING_BOUNDS = {
   raceMaxKeys: [2, 3],
   logKeepDays: [0, 365],
   logMaxMB: [0, 1024],
+  modelsFetchMinutes: [0, 1440],
   publicPort: [1, 65535],
 };
 
@@ -117,6 +127,27 @@ function normalizeProvider(raw, fallbackId) {
     .map((k, i) => normalizeKey(k, i))
     .filter(Boolean)
     .filter((k, i, arr) => arr.findIndex((o) => o.key === k.key) === i);
+  const modelReasoning = {};
+  if (raw.modelReasoning && typeof raw.modelReasoning === 'object') {
+    for (const [m, r] of Object.entries(raw.modelReasoning)) {
+      if (!m || !r || typeof r !== 'object') continue;
+      modelReasoning[String(m)] = normReasoning(r);
+    }
+  }
+  const modelMeta = {};
+  if (raw.modelMeta && typeof raw.modelMeta === 'object') {
+    for (const [m, meta] of Object.entries(raw.modelMeta)) {
+      if (!m || !meta || typeof meta !== 'object') continue;
+      modelMeta[String(m)] = {
+        maxEffort: normEffort(meta.maxEffort),
+        maxBudget: Math.max(0, Math.round(Number(meta.maxBudget) || 0)),
+        format: meta.format ? normFormat(meta.format) : '',
+        testedAt: Number(meta.testedAt) || 0,
+        accepted: Array.isArray(meta.accepted) ? meta.accepted.map(String).slice(0, 40) : [],
+        error: String(meta.error || '').slice(0, 200),
+      };
+    }
+  }
   const base = {
     id,
     name: String(raw.name || id),
@@ -131,6 +162,10 @@ function normalizeProvider(raw, fallbackId) {
     modelOverrides: raw.modelOverrides && typeof raw.modelOverrides === 'object' ? raw.modelOverrides : {},
     disabledModels: raw.disabledModels && typeof raw.disabledModels === 'object' ? raw.disabledModels : {},
     models: Array.isArray(raw.models) ? raw.models.map(String) : [],
+    reasoning: normReasoning(raw.reasoning),
+    modelReasoning,
+    modelMeta,
+    modelsUpdatedAt: Number(raw.modelsUpdatedAt) || 0,
   };
   return withDerived(base);
 }
@@ -148,6 +183,10 @@ function rawProvider(p) {
     modelOverrides: p.modelOverrides,
     disabledModels: p.disabledModels,
     models: p.models,
+    reasoning: p.reasoning,
+    modelReasoning: p.modelReasoning,
+    modelMeta: p.modelMeta,
+    modelsUpdatedAt: p.modelsUpdatedAt,
     keys: p.keys,
   };
 }
@@ -202,7 +241,8 @@ class Config {
   load() {
     let raw = null;
     try {
-      raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      // 记事本/Excel 导出的 JSON 常带 BOM，先剥掉再解析
+      raw = JSON.parse(fs.readFileSync(this.file, 'utf8').replace(/^\uFEFF/, ''));
     } catch (e) {
       if (e.code !== 'ENOENT') log(`CFG 读取失败 ${this.file}: ${e.message}`);
     }
@@ -248,6 +288,8 @@ class Config {
       OVERALL_TIMEOUT_MS: 'overallTimeoutMs', LOG_KEEP_DAYS: 'logKeepDays', LOG_MAX_MB: 'logMaxMB',
       INCLUDE_USAGE: 'includeUsage', DEFAULT_PROVIDER: 'defaultProvider',
       PUBLIC_PORT: 'publicPort', PUBLIC_HOST: 'publicHost',
+      EFFORT_FORCE: 'effortForce', EFFORT_LEVEL: 'effortLevel',
+      MODELS_AUTO_FETCH: 'modelsAutoFetch', MODELS_FETCH_MINUTES: 'modelsFetchMinutes',
     };
     for (const [env, key] of Object.entries(map)) {
       const v = process.env[env];
@@ -263,7 +305,7 @@ class Config {
     }
     if (process.env.PROVIDERS_JSON) {
       try {
-        const parsed = JSON.parse(process.env.PROVIDERS_JSON);
+        const parsed = JSON.parse(String(process.env.PROVIDERS_JSON).replace(/^\uFEFF/, ''));
         const providers = {};
         for (const [k, v] of Object.entries(parsed)) {
           const p = normalizeProvider(v, k);
@@ -395,6 +437,95 @@ class Config {
     this.save();
     log(`CFG ${pid} 删除密钥 ${maskKey(gone.key)}`);
     return true;
+  }
+
+  /** 新建或局部更新提供商（可视化配置的唯一写入口） */
+  upsertProvider(id, patch = {}) {
+    const pid = String(id || '').trim();
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(pid)) {
+      throw new Error('提供商 ID 只能是字母、数字、下划线或短横线（1-32 位）');
+    }
+    const prev = this.data.providers[pid];
+    const merged = { ...(prev ? rawProvider(prev) : { keys: [] }), ...patch, id: pid };
+
+    if (patch.reasoning && typeof patch.reasoning === 'object') {
+      merged.reasoning = { ...(prev ? prev.reasoning : {}), ...patch.reasoning };
+    }
+    if (patch.modelReasoning && typeof patch.modelReasoning === 'object') {
+      const base = { ...(prev ? prev.modelReasoning : {}) };
+      for (const [m, r] of Object.entries(patch.modelReasoning)) {
+        if (r === null) delete base[m];
+        else if (r && typeof r === 'object') base[m] = { ...(base[m] || {}), ...r };
+      }
+      merged.modelReasoning = base;
+    }
+    if (patch.modelOverrides && typeof patch.modelOverrides === 'object') {
+      merged.modelOverrides = { ...(prev ? prev.modelOverrides : {}), ...patch.modelOverrides };
+    }
+    if (patch.disabledModels && typeof patch.disabledModels === 'object') {
+      merged.disabledModels = { ...(prev ? prev.disabledModels : {}), ...patch.disabledModels };
+    }
+
+    const p = normalizeProvider(merged, pid);
+    if (!p) throw new Error('提供商配置无效');
+    if (!p.targetUrl) throw new Error('targetUrl 必填，例如 https://api.example.com');
+    if (!/^https?:\/\/[^\s]+$/i.test(p.targetUrl)) throw new Error('targetUrl 必须是 http(s) 地址');
+    this.data.providers[pid] = p;
+    this.save();
+    log(`CFG 提供商 ${pid} ${prev ? '更新' : '创建'}：${p.targetUrl} 模型 ${p.models.length} 个 key ${p.keys.length} 个`);
+    return p;
+  }
+
+  removeProvider(id) {
+    const pid = String(id || '');
+    if (!this.data.providers[pid]) throw new Error(`unknown provider ${pid}`);
+    delete this.data.providers[pid];
+    if (this.data.defaultProvider === pid) this.data.defaultProvider = '';
+    this.save();
+    log(`CFG 删除提供商 ${pid}`);
+    return true;
+  }
+
+  /** 写入模型列表；merge 时保留已有顺序，新模型追加在后 */
+  setModels(id, models, { replace = false, touch = true } = {}) {
+    const p = this.data.providers[id];
+    if (!p) throw new Error(`unknown provider ${id}`);
+    const clean = [];
+    for (const m of Array.isArray(models) ? models : []) {
+      const s = String(m || '').trim();
+      if (!s || s.length > 120) continue;
+      if (!clean.includes(s)) clean.push(s);
+      if (clean.length >= 500) break;
+    }
+    p.models = replace ? clean : [...new Set([...(p.models || []), ...clean])];
+    if (touch) p.modelsUpdatedAt = Date.now();
+    // 已不存在的模型，把它的改名/思考配置留着不影响，但元数据清掉免得误导
+    for (const m of Object.keys(p.modelMeta || {})) {
+      if (!p.models.includes(m)) delete p.modelMeta[m];
+    }
+    this.data.providers[id] = withDerived(p);
+    this.save();
+    log(`CFG ${id} 模型列表 ${replace ? '替换' : '合并'} → ${p.models.length} 个`);
+    return p.models;
+  }
+
+  setModelMeta(id, model, meta) {
+    const p = this.data.providers[id];
+    if (!p) throw new Error(`unknown provider ${id}`);
+    const m = String(model || '');
+    if (!m) throw new Error('model required');
+    const prev = p.modelMeta[m] || {};
+    p.modelMeta[m] = {
+      maxEffort: normEffort(meta.maxEffort || ''),
+      maxBudget: Math.max(0, Math.round(Number(meta.maxBudget) || 0)),
+      format: meta.format ? normFormat(meta.format) : (prev.format || ''),
+      testedAt: Date.now(),
+      accepted: Array.isArray(meta.accepted) ? meta.accepted.map(String).slice(0, 40) : [],
+      error: String(meta.error || '').slice(0, 200),
+    };
+    this.data.providers[id] = withDerived(p);
+    this.save();
+    return p.modelMeta[m];
   }
 }
 

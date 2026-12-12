@@ -55,6 +55,7 @@ const upstream = http.createServer((req, res) => {
       return res.end();
     }
     seen.responses++;
+    seen.lastBody = body;
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({
       id: 'chatcmpl-test',
@@ -251,6 +252,66 @@ async function main() {
     model: 'model-a', messages: [{ role: 'user', content: 'after abort' }],
   });
   check('客户端中断后仍可服务', r10.status === 200, `status=${r10.status}`);
+
+  // 10) 可视化配置：详情字段完整
+  const rP = await req({ port: MG_PORT, path: '/api/providers', method: 'GET' }, undefined);
+  let provs = [];
+  try { provs = JSON.parse(rP.text).providers || []; } catch { /* ignore */ }
+  check('providers 详情含思考配置',
+    rP.status === 200 && provs[0]?.reasoning?.mode === 'inherit' && Array.isArray(provs[0]?.models),
+    rP.text.slice(0, 160));
+
+  // 11) 从上游拉模型
+  const rF = await req({ port: MG_PORT, path: '/api/providers/mock/models/fetch', method: 'POST' }, { replace: true });
+  let f = null;
+  try { f = JSON.parse(rF.text); } catch { /* ignore */ }
+  check('从上游拉取模型', f?.ok === true && f.models.includes('model-a') && f.fetched >= 2,
+    rF.text.slice(0, 160));
+
+  // 12) 思考程度改写生效
+  const rPatch = await req({ port: MG_PORT, path: '/api/providers/mock', method: 'PATCH' },
+    { reasoning: { mode: 'force', format: 'openai', effort: 'xhigh' } });
+  let patched = null;
+  try { patched = JSON.parse(rPatch.text); } catch { /* ignore */ }
+  check('提供商思考配置写回', rPatch.status === 200 && patched?.provider?.reasoning?.effort === 'xhigh',
+    rPatch.text.slice(0, 160));
+
+  const rR = await req({ path: '/mock/v1/chat/completions' }, {
+    model: 'model-a', reasoning_effort: 'low', messages: [{ role: 'user', content: 'think' }],
+  });
+  check('响应头标注改写结果', rR.headers['x-keypool-reasoning'] === 'force:xhigh',
+    String(rR.headers['x-keypool-reasoning']));
+  check('上游收到改写后的等级', seen.lastBody?.reasoning_effort === 'xhigh',
+    JSON.stringify(seen.lastBody));
+
+  // 13) 探测最大思考程度（假上游全接受 → 应到顶 xhigh）
+  const rProbe = await req({ port: MG_PORT, path: '/api/providers/mock/reasoning/probe', method: 'POST' },
+    { model: 'model-a' });
+  let pr = null;
+  try { pr = JSON.parse(rProbe.text); } catch { /* ignore */ }
+  check('探测逐档升到 xhigh', pr?.ok === true && pr.maxEffort === 'xhigh' && pr.results.length === 5,
+    rProbe.text.slice(0, 240));
+  const rDet = await req({ port: MG_PORT, path: '/api/providers/mock', method: 'GET' }, undefined);
+  let det = null;
+  try { det = JSON.parse(rDet.text); } catch { /* ignore */ }
+  check('探测结果落盘', det?.provider?.modelMeta?.['model-a']?.maxEffort === 'xhigh',
+    rDet.text.slice(0, 200));
+
+  // 14) 新建 / 删除提供商
+  const rNew = await req({ port: MG_PORT, path: '/api/providers', method: 'POST' }, {
+    id: 'second', name: 'Second', targetUrl: `http://127.0.0.1:${UPSTREAM_PORT}`, prefix: '/z',
+  });
+  check('新建提供商', rNew.status === 200 && JSON.parse(rNew.text).provider.id === 'second',
+    rNew.text.slice(0, 160));
+  const rDel = await req({ port: MG_PORT, path: '/api/providers/second', method: 'DELETE' }, undefined);
+  const rP2 = await req({ port: MG_PORT, path: '/api/providers', method: 'GET' }, undefined);
+  check('删除提供商', rDel.status === 200
+    && !JSON.parse(rP2.text).providers.some((p) => p.id === 'second'), rP2.text.slice(0, 160));
+
+  // 15) 非法 ID 被拒
+  const rBad = await req({ port: MG_PORT, path: '/api/providers', method: 'POST' },
+    { id: 'bad id!', targetUrl: 'http://127.0.0.1:1' });
+  check('非法提供商 ID 被拒', rBad.status === 400, `status=${rBad.status}`);
 
   for (const s of app.servers) {
     await new Promise((r) => s.close(r));

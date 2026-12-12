@@ -17,6 +17,8 @@ const state = {
   metrics: null,
   recent: [],
   settings: null,
+  providersFull: [],
+  dlg: null,          // { id, isNew, data, tab }
   logs: '',
   logFollow: true,
   timer: null,
@@ -274,12 +276,33 @@ function renderKeys() {
 }
 
 /* ── 渲染：提供商 ───────────────────────────────────────── */
+const FMT_NAME = { openai: 'OpenAI', anthropic: 'Anthropic', qwen: 'Qwen', gemini: 'Gemini', custom: '自定义' };
+const MODE_NAME = { inherit: '跟随全局', pass: '透传', force: '强制', strip: '剥离' };
+
+function reasonSummary(p) {
+  const r = p.reasoning || {};
+  const mode = r.mode || 'inherit';
+  let s = MODE_NAME[mode] || mode;
+  if (mode === 'force' && r.effort) s += ` ${r.effort}`;
+  const metas = Object.values(p.modelMeta || {});
+  const eff = metas.map((m) => m.maxEffort).filter(Boolean).pop();
+  if (eff) s += ` · 实测≤${eff}`;
+  return `${s} · ${FMT_NAME[r.format || 'openai']}`;
+}
+
+function providerStats(id) {
+  return (state.status?.providers || []).find((x) => x.id === id) || null;
+}
+
 function renderProviders() {
   const st = state.status;
-  const providers = st?.providers || [];
-  $('#provider-cards').innerHTML = providers.map((p) => {
-    const ratio = p.total ? p.usable / p.total : 0;
-    return `<article class="card kp-provider">
+  const list = state.providersFull.length ? state.providersFull : (st?.providers || []);
+  const rows = list.map((p) => {
+    const s = providerStats(p.id) || {};
+    const total = p.keyCount ?? s.total ?? 0;
+    const usable = s.usable ?? total;
+    const ratio = total ? usable / total : 0;
+    return `<article class="card kp-provider" data-pid="${esc(p.id)}">
       <div class="kp-provider-top">
         <strong>${esc(p.name)}</strong>
         <span class="badge is-mono is-outline">${esc(p.prefix)}</span>
@@ -288,20 +311,41 @@ function renderProviders() {
       <div class="kp-provider-url" title="${esc(p.targetUrl)}">${esc(p.targetUrl || '未配置 targetUrl')}</div>
       <div class="kp-meter"><i style="width:${(ratio * 100).toFixed(0)}%"></i></div>
       <div class="kp-provider-meta">
-        <span class="badge is-xs">${p.usable}/${p.total} key</span>
-        <span class="badge is-xs">${p.models} 模型</span>
-        <span class="badge is-xs">${nf(p.requests)} 请求</span>
-        <span class="badge is-xs">${ms(p.avgLatency)} 首字节</span>
+        <span class="badge is-xs">${usable}/${total} key</span>
+        <span class="badge is-xs">${(p.models || []).length} 模型</span>
+        <span class="badge is-xs">${nf(s.requests)} 请求</span>
+        <span class="badge is-xs">${ms(s.avgLatency)} 首字节</span>
+      </div>
+      <div class="kp-provider-meta kp-provider-reason">
+        <span class="badge is-xs is-accent" title="思考程度改写">${esc(reasonSummary(p))}</span>
+      </div>
+      <div class="kp-provider-actions">
+        <button class="btn btn-secondary is-xs" data-pact="edit" type="button">配置</button>
+        <button class="btn btn-ghost is-xs" data-pact="models" type="button">拉模型</button>
+        <button class="btn btn-ghost is-xs" data-pact="probe" type="button">测思考</button>
+        <button class="btn btn-ghost is-xs" data-pact="toggle" type="button">${p.enabled ? '停用' : '启用'}</button>
+        <button class="btn btn-ghost is-xs is-danger" data-pact="del" type="button">删除</button>
       </div>
     </article>`;
-  }).join('') || '<div class="kp-empty">还没有提供商：挂载 keys.json 到 /data 后点「重载」</div>';
+  }).join('');
+
+  $('#provider-cards').innerHTML = rows
+    || '<div class="kp-empty">还没有提供商。点右上角「新建提供商」，填 targetUrl 和 key 即可。</div>';
+
+  const sub = $('#provider-sub');
+  if (sub) {
+    sub.textContent = `${list.length} 个提供商 · ${list.reduce((a, p) => a + (p.keyCount || 0), 0)} 个 key`;
+  }
+  const auto = $('#auto-models');
+  if (auto && state.settings) auto.checked = Boolean(state.settings.modelsAutoFetch);
 
   const s0 = state.settings || {};
   const host = s0.publicHost || location.hostname || 'nas';
   const port = s0.publicPort || s0.gatewayPort || 9119;
-  $('#base-hint').textContent = `baseURL: http://${host}:${port}/v1　·　前缀路由: http://${host}:${port}/<prefix>/v1`;
+  const hint = $('#base-hint');
+  if (hint) hint.textContent = `baseURL: http://${host}:${port}/v1　·　前缀路由: http://${host}:${port}/<prefix>/v1`;
 
-  const first = providers.find((p) => p.enabled) || providers[0];
+  const first = list.find((p) => p.enabled) || list[0];
   const prefix = String(first?.prefix || '').replace(/^\/+/, '');
   const baseUrl = `http://${host}:${port}/${prefix ? `${prefix}/` : ''}v1`;
   const token = state.settings?.accessKey || 'NAS_TOKEN';
@@ -323,6 +367,14 @@ print(r.choices[0].message.content)`;
   }
 }
 
+async function pullProviders() {
+  try {
+    const r = await api('/api/providers');
+    state.providersFull = r.providers || [];
+    renderProviders();
+  } catch { /* 保留上轮数据 */ }
+}
+
 /* ── 渲染：设置 ─────────────────────────────────────────── */
 function renderSettings() {
   const s = state.settings;
@@ -339,6 +391,10 @@ function renderSettings() {
   $('#set-race-delay').value = s.raceDelayMs ?? 150;
   $('#set-race-keys').value = s.raceMaxKeys ?? 2;
   $('#set-log-days').value = s.logKeepDays ?? 7;
+  $('#set-effort-force').checked = Boolean(s.effortForce);
+  $('#set-effort-level').value = s.effortLevel || '';
+  $('#set-models-auto').checked = Boolean(s.modelsAutoFetch);
+  $('#set-models-minutes').value = s.modelsFetchMinutes ?? 0;
   $('#cfg-path').textContent = s.dataPath || '—';
   const host = s.publicHost || location.hostname || 'nas';
   $('#gw-url').textContent = `http://${host}:${s.publicPort || s.gatewayPort || 9119}/v1`;
@@ -418,7 +474,7 @@ function switchView(view) {
 
   if (view === 'overview') renderOverview();
   if (view === 'keys') renderKeys();
-  if (view === 'providers') renderProviders();
+  if (view === 'providers') { renderProviders(); pullProviders(); }
   if (view === 'settings') pullSettings();
   if (view === 'logs') pullLogs();
 }
@@ -523,6 +579,10 @@ $('#btn-save').addEventListener('click', async () => {
     raceDelayMs: Number($('#set-race-delay').value),
     raceMaxKeys: Number($('#set-race-keys').value),
     logKeepDays: Number($('#set-log-days').value),
+    effortForce: $('#set-effort-force').checked,
+    effortLevel: $('#set-effort-level').value,
+    modelsAutoFetch: $('#set-models-auto').checked,
+    modelsFetchMinutes: Number($('#set-models-minutes').value),
   };
   try {
     await api('/api/settings', { method: 'POST', body });
@@ -571,6 +631,387 @@ $('#log-follow').addEventListener('change', (e) => {
   if (state.logFollow) renderLogs();
 });
 
+/* ── 提供商编辑弹窗 ─────────────────────────────────────── */
+const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'];
+
+function parseJsonField(sel, name) {
+  const t = $(sel).value.trim();
+  if (!t) return {};
+  let v;
+  try { v = JSON.parse(t); } catch { throw new Error(`${name} 不是合法 JSON`); }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${name} 必须是 JSON 对象`);
+  return v;
+}
+
+function fillEditor(d) {
+  const r = d.reasoning || {};
+  $('#e-id').value = d.id || '';
+  $('#e-id').disabled = !state.dlg.isNew;
+  $('#e-name').value = d.name || d.id || '';
+  $('#e-prefix').value = d.prefix || '';
+  $('#e-target').value = d.targetUrl || '';
+  $('#e-authh').value = d.authHeader || 'authorization';
+  $('#e-authp').value = d.authPrefix ?? 'Bearer ';
+  $('#e-modelspath').value = d.modelsPath || '/v1/models';
+  $('#e-enabled').checked = d.enabled !== false;
+  $('#e-headers').value = d.headers && Object.keys(d.headers).length ? JSON.stringify(d.headers, null, 2) : '';
+  $('#e-overrides').value = d.modelOverrides && Object.keys(d.modelOverrides).length
+    ? JSON.stringify(d.modelOverrides, null, 2) : '';
+  $('#e-disabled').value = d.disabledModels && Object.keys(d.disabledModels).length
+    ? JSON.stringify(d.disabledModels, null, 2) : '';
+  $('#e-models').value = (d.models || []).join('\n');
+  $('#e-rmode').value = r.mode || 'inherit';
+  $('#e-rformat').value = r.format || 'openai';
+  $('#e-reffort').value = r.effort || '';
+  $('#e-rbudget').value = r.budget || 0;
+  $('#e-rmap').value = r.map && Object.keys(r.map).length ? JSON.stringify(r.map, null, 2) : '';
+  $('#dlg-title').textContent = state.dlg.isNew ? '新建提供商' : `配置 ${d.name || d.id}`;
+  $('#dlg-sub').textContent = state.dlg.isNew
+    ? '填好 targetUrl 和 key 就能用；模型与思考可稍后调'
+    : `${d.keyCount || 0} 个 key · ${(d.models || []).length} 个模型`;
+  $('#dlg-del').hidden = Boolean(state.dlg.isNew);
+  $('#dlg-hint').textContent = '';
+  setDlgTab('base');
+  renderChips();
+  renderLadder(null);
+  renderProbeOptions();
+  updateModelsMeta(d);
+}
+
+function setDlgTab(tab) {
+  state.dlg.tab = tab;
+  $$('#dlg-tabs .tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  $$('#dlg-backdrop [data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
+}
+
+function modelLines() {
+  return $('#e-models').value.split('\n').map((s) => s.trim()).filter(Boolean);
+}
+
+function renderChips() {
+  const models = modelLines();
+  const meta = state.dlg?.data?.modelMeta || {};
+  const box = $('#e-model-chips');
+  if (!models.length) {
+    box.innerHTML = '<span class="kp-faint">模型列表为空：点「从上游拉取」，或在下方手动填写。</span>';
+  } else {
+    box.innerHTML = models.map((m) => {
+      const mm = meta[m];
+      const tag = mm && (mm.maxEffort || mm.maxBudget)
+        ? `<b class="badge is-xs is-accent" title="实测最大思考">${esc(mm.maxEffort || `budget ${mm.maxBudget}`)}</b>` : '';
+      return `<span class="kp-chip" data-model="${esc(m)}">
+        <code class="kp-chip-name">${esc(m)}</code>${tag}
+        <button class="kp-chip-btn" data-chip-act="test" type="button" title="测试最大思考程度">测</button>
+        <button class="kp-chip-btn is-danger" data-chip-act="rm" type="button" title="移除">×</button>
+      </span>`;
+    }).join('');
+  }
+  $('#e-model-count').textContent = String(models.length);
+}
+
+function renderProbeOptions() {
+  const models = modelLines();
+  const sel = $('#e-probe-model');
+  const prev = sel.value;
+  sel.innerHTML = models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('')
+    || '<option value="">（先填模型）</option>';
+  if (models.includes(prev)) sel.value = prev;
+}
+
+function updateModelsMeta(d) {
+  const el = $('#e-models-meta');
+  if (!el) return;
+  el.textContent = d && d.modelsUpdatedAt
+    ? `上次同步 ${ago(d.modelsUpdatedAt)} · ${(d.models || []).length} 个模型`
+    : '还没同步过，可直接点右侧拉取';
+}
+
+function renderLadder(r) {
+  const box = $('#e-ladder');
+  if (!r) {
+    box.innerHTML = '<div class="kp-faint">未探测。探测会逐档打最小请求，结果写进该模型的上限提示。</div>';
+    return;
+  }
+  const top = r.maxEffort ? `最大 ${r.maxEffort}` : (r.maxBudget ? `最大预算 ${r.maxBudget}` : '没测出可用档位');
+  const rows = (r.results || []).map((x) => `<div class="kp-ladder-row ${x.ok ? 'is-ok' : x.unknown ? 'is-unk' : 'is-bad'}">
+      <span class="kp-ladder-label">${esc(x.label)}</span>
+      <span class="kp-ladder-state">${x.ok ? '接受' : x.unknown ? '未知' : '拒绝'}</span>
+      <span class="kp-ladder-ms">${ms(x.ms)}</span>
+      <span class="kp-ladder-err">${esc(x.error || (x.status ? `HTTP ${x.status}` : ''))}</span>
+    </div>`).join('');
+  box.innerHTML = `<div class="kp-ladder-head">
+      <span class="kp-mono">${esc(r.model)}</span>
+      <span class="badge is-xs">${esc(FMT_NAME[r.format] || r.format)}</span>
+      <span class="badge is-xs ${r.maxEffort || r.maxBudget ? 'is-accent' : ''}">${esc(top)}</span>
+    </div>${rows || '<div class="kp-faint">没有结果</div>'}`;
+}
+
+function collectEditor() {
+  const budget = Math.max(0, Number($('#e-rbudget').value) || 0);
+  return {
+    name: $('#e-name').value.trim() || $('#e-id').value.trim(),
+    targetUrl: $('#e-target').value.trim(),
+    prefix: $('#e-prefix').value.trim(),
+    authHeader: $('#e-authh').value.trim() || 'authorization',
+    authPrefix: $('#e-authp').value,
+    modelsPath: $('#e-modelspath').value.trim() || '/v1/models',
+    enabled: $('#e-enabled').checked,
+    headers: parseJsonField('#e-headers', '附加请求头'),
+    modelOverrides: parseJsonField('#e-overrides', '模型改名'),
+    disabledModels: parseJsonField('#e-disabled', '禁用模型'),
+    models: modelLines(),
+    reasoning: {
+      mode: $('#e-rmode').value,
+      format: $('#e-rformat').value,
+      effort: $('#e-reffort').value,
+      budget,
+      map: parseJsonField('#e-rmap', '等级映射'),
+    },
+  };
+}
+
+async function persistEditor({ silent = false } = {}) {
+  const body = collectEditor();
+  if (!body.targetUrl) throw new Error('targetUrl 必填');
+  let res;
+  if (state.dlg.isNew) {
+    const id = $('#e-id').value.trim();
+    if (!id) throw new Error('ID 必填');
+    res = await api('/api/providers', { method: 'POST', body: { id, ...body } });
+    state.dlg.isNew = false;
+    state.dlg.id = id;
+    $('#e-id').disabled = true;
+  } else {
+    res = await api(`/api/providers/${encodeURIComponent(state.dlg.id)}`, { method: 'PATCH', body });
+  }
+  state.dlg.data = res.provider;
+  state.providersFull = state.providersFull
+    .filter((p) => p.id !== res.provider.id).concat(res.provider);
+  if (!silent) {
+    $('#dlg-title').textContent = `配置 ${res.provider.name}`;
+    $('#dlg-sub').textContent = `${res.provider.keyCount} 个 key · ${res.provider.models.length} 个模型`;
+    $('#dlg-del').hidden = false;
+    renderChips();
+    renderProbeOptions();
+    updateModelsMeta(res.provider);
+  }
+  return res.provider;
+}
+
+function closeEditor() {
+  $('#dlg-backdrop').hidden = true;
+  state.dlg = null;
+}
+
+function openEditor(pid) {
+  const data = state.providersFull.find((p) => p.id === pid);
+  if (!data) return toast('提供商不存在，刷新下', 'err');
+  state.dlg = { id: pid, isNew: false, data, tab: 'base' };
+  $('#dlg-backdrop').hidden = false;
+  fillEditor(data);
+}
+
+function openNew() {
+  state.dlg = {
+    id: '', isNew: true, tab: 'base',
+    data: { reasoning: { mode: 'inherit', format: 'openai' }, modelMeta: {}, models: [] },
+  };
+  $('#dlg-backdrop').hidden = false;
+  fillEditor(state.dlg.data);
+  $('#e-id').value = '';
+  $('#e-name').value = '';
+  $('#e-target').value = '';
+  $('#e-prefix').value = '';
+  setTimeout(() => $('#e-id').focus(), 30);
+}
+
+$('#btn-new-provider').addEventListener('click', openNew);
+
+$('#provider-cards').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-pact]');
+  if (!btn) return;
+  const card = btn.closest('[data-pid]');
+  const pid = card?.dataset.pid;
+  const p = state.providersFull.find((x) => x.id === pid);
+  if (!p) return;
+  const act = btn.dataset.pact;
+  if (act === 'edit') return openEditor(pid);
+  if (act === 'probe') {
+    openEditor(pid);
+    setDlgTab('reason');
+    if (p.models?.length) { $('#e-probe-model').value = p.models[0]; }
+    return;
+  }
+  try {
+    if (act === 'toggle') {
+      await api(`/api/providers/${encodeURIComponent(pid)}`, { method: 'PATCH', body: { enabled: !p.enabled } });
+      toast(p.enabled ? '已停用' : '已启用');
+    } else if (act === 'del') {
+      if (!confirm(`确认删除提供商 ${p.name}？它的 key 也会一起删掉。`)) return;
+      await api(`/api/providers/${encodeURIComponent(pid)}`, { method: 'DELETE' });
+      toast('已删除提供商');
+    } else if (act === 'models') {
+      btn.classList.add('is-loading');
+      const r = await api(`/api/providers/${encodeURIComponent(pid)}/models/fetch`, { method: 'POST', body: { replace: false } });
+      btn.classList.remove('is-loading');
+      toast(r.ok ? `拉到 ${r.fetched} 个模型（${ms(r.ms)}）` : `拉取失败：${r.error || r.status}`, r.ok ? 'ok' : 'err');
+    }
+    await pullProviders();
+    await pull();
+  } catch (err) {
+    btn.classList.remove('is-loading');
+    toast(err.message, 'err');
+  }
+});
+
+$('#dlg-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('.tab');
+  if (b) setDlgTab(b.dataset.tab);
+});
+
+$('#dlg-close').addEventListener('click', closeEditor);
+$('#dlg-cancel').addEventListener('click', closeEditor);
+$('#dlg-backdrop').addEventListener('mousedown', (e) => {
+  if (e.target === $('#dlg-backdrop')) closeEditor();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#dlg-backdrop').hidden) closeEditor();
+});
+
+$('#dlg-save').addEventListener('click', async () => {
+  const btn = $('#dlg-save');
+  btn.classList.add('is-loading');
+  try {
+    const p = await persistEditor();
+    toast(`已保存 ${p.name}`);
+    closeEditor();
+    await pullProviders();
+    await pull();
+  } catch (err) {
+    $('#dlg-hint').textContent = err.message;
+    toast(err.message, 'err');
+  } finally {
+    btn.classList.remove('is-loading');
+  }
+});
+
+$('#dlg-del').addEventListener('click', async () => {
+  if (!state.dlg || state.dlg.isNew) return;
+  const p = state.dlg.data;
+  if (!confirm(`确认删除提供商 ${p.name}？`)) return;
+  try {
+    await api(`/api/providers/${encodeURIComponent(state.dlg.id)}`, { method: 'DELETE' });
+    closeEditor();
+    toast('已删除');
+    await pullProviders();
+    await pull();
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
+$('#e-models').addEventListener('input', () => {
+  renderChips();
+  renderProbeOptions();
+});
+
+$('#e-model-chips').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-chip-act]');
+  if (!btn) return;
+  const chip = btn.closest('[data-model]');
+  const model = chip.dataset.model;
+  if (btn.dataset.chipAct === 'rm') {
+    $('#e-models').value = modelLines().filter((m) => m !== model).join('\n');
+    renderChips();
+    renderProbeOptions();
+    return;
+  }
+  setDlgTab('reason');
+  $('#e-probe-model').value = model;
+  await runProbe();
+});
+
+async function runProbe() {
+  const model = $('#e-probe-model').value;
+  if (!model) return toast('先填模型', 'err');
+  const btn = $('#btn-probe');
+  btn.classList.add('is-loading');
+  btn.textContent = '探测中…';
+  try {
+    await persistEditor({ silent: true });
+    const r = await api(`/api/providers/${encodeURIComponent(state.dlg.id)}/reasoning/probe`, {
+      method: 'POST', body: { model },
+    });
+    renderLadder(r);
+    if (state.dlg.data) state.dlg.data.modelMeta = state.dlg.data.modelMeta || {};
+    if (r.meta) state.dlg.data.modelMeta[model] = r.meta;
+    renderChips();
+    toast(r.maxEffort ? `${model} 最大 ${r.maxEffort}` : r.maxBudget ? `${model} 最大预算 ${r.maxBudget}` : `${model} 没测出可用档位`,
+      r.ok ? 'ok' : 'err');
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    btn.classList.remove('is-loading');
+    btn.textContent = '开始探测';
+  }
+}
+
+$('#btn-probe').addEventListener('click', runProbe);
+
+$('#btn-fetch-models').addEventListener('click', async () => {
+  const btn = $('#btn-fetch-models');
+  btn.classList.add('is-loading');
+  btn.textContent = '拉取中…';
+  try {
+    const p = await persistEditor({ silent: true });
+    const r = await api(`/api/providers/${encodeURIComponent(p.id)}/models/fetch`, {
+      method: 'POST', body: { replace: $('#e-replace').checked },
+    });
+    if (!r.ok) throw new Error(r.error || `HTTP ${r.status}`);
+    $('#e-models').value = (r.models || []).join('\n');
+    state.dlg.data.models = r.models || [];
+    state.dlg.data.modelsUpdatedAt = Date.now();
+    renderChips();
+    renderProbeOptions();
+    updateModelsMeta(state.dlg.data);
+    toast(`拉到 ${r.fetched} 个模型（${ms(r.ms)}）`);
+    await pull();
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    btn.classList.remove('is-loading');
+    btn.textContent = '从上游拉取';
+  }
+});
+
+$('#btn-fetch-all').addEventListener('click', async () => {
+  const btn = $('#btn-fetch-all');
+  btn.classList.add('is-loading');
+  let ok = 0;
+  let fail = 0;
+  for (const p of state.providersFull) {
+    try {
+      const r = await api(`/api/providers/${encodeURIComponent(p.id)}/models/fetch`, { method: 'POST', body: { replace: false } });
+      if (r.ok) ok++; else fail++;
+    } catch { fail++; }
+  }
+  btn.classList.remove('is-loading');
+  toast(`同步完成：${ok} 成功 / ${fail} 失败`, fail ? 'err' : 'ok');
+  await pullProviders();
+  await pull();
+});
+
+$('#auto-models').addEventListener('change', async (e) => {
+  try {
+    await api('/api/settings', { method: 'POST', body: { modelsAutoFetch: e.target.checked } });
+    if (state.settings) state.settings.modelsAutoFetch = e.target.checked;
+    await pullSettings();
+    toast(e.target.checked ? '已开启自动同步（需设置间隔 > 0）' : '已关闭自动同步');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
 /* ── 定时器 ─────────────────────────────────────────────── */
 function startTimers() {
   clearInterval(state.timer);
@@ -583,7 +1024,17 @@ function startTimers() {
 
 /* ── 启动 ───────────────────────────────────────────────── */
 (async function boot() {
+  const bootHash = (location.hash || '').slice(1);
   await Promise.all([pull(), pullSettings()]);
-  switchView((location.hash || '').slice(1) || 'overview');
+  switchView(bootHash || 'overview');
   startTimers();
+  // 设计验收用：?dlg=1 或 #dlg-demo 直接打开编辑弹窗
+  const dlgQ = new URLSearchParams(location.search).get('dlg');
+  if (bootHash === 'dlg-demo' || dlgQ) {
+    setTimeout(() => {
+      openNew();
+      if (dlgQ && dlgQ !== '1') setDlgTab(dlgQ);
+      if (dlgQ === 'edit') { closeEditor(); openEditor(state.providersFull[0] && state.providersFull[0].id); }
+    }, 350);
+  }
 })();

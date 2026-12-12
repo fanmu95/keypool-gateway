@@ -94,6 +94,37 @@ function createServers() {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
 
+  // 定时从上游同步模型列表（设置里可关；只动 models，不碰钥匙）
+  let lastModelSweep = 0;
+  async function syncModelsIfDue(force = false) {
+    if (!force && (!config.data.modelsAutoFetch || !config.data.modelsFetchMinutes)) return;
+    const now = Date.now();
+    if (!force && now - lastModelSweep < 60000) return;
+    lastModelSweep = now;
+    const { fetchModels } = require('./upstream');
+    for (const p of config.providers()) {
+      if (!p.enabled || !p.targetUrl) continue;
+      const due = force || !p.modelsUpdatedAt || now - p.modelsUpdatedAt >= config.data.modelsFetchMinutes * 60000;
+      if (!due) continue;
+      const entry = p.keyList.find((k) => k.enabled);
+      if (!entry) continue;
+      const r = await fetchModels(p, entry.key, 20000).catch(() => null);
+      if (r && r.ok && r.models.length) {
+        try {
+          config.setModels(p.id, r.models, { replace: false });
+          log(`MODELS ${p.id} 自动同步 ${r.models.length} 个（${r.ms}ms）`);
+        } catch (e) {
+          log(`MODELS ${p.id} 写入失败 ${e.message}`);
+        }
+      } else if (r) {
+        log(`MODELS ${p.id} 同步失败 status=${r.status} ${r.error}`);
+      }
+    }
+  }
+  const modelTimer = setInterval(() => { syncModelsIfDue(false); }, 60000);
+  if (typeof modelTimer.unref === 'function') modelTimer.unref();
+  setTimeout(() => { syncModelsIfDue(false); }, 5000).unref();
+
   for (const { server, port: p } of track) {
     server.listen(p, bind, () => {
       log(`keypool-gateway v${VERSION} 已启动：http://${bind}:${p}（${server === servers[0] && port !== managePort ? '网关' : '服务'}）`);
@@ -107,7 +138,7 @@ function createServers() {
     log(`尚未配置提供商，请打开管理页 http://<NAS-IP>:${managePort} 导入 keys.json 或直接编辑配置文件`);
   }
 
-  return { config, pool, metrics, servers };
+  return { config, pool, metrics, servers, syncModelsIfDue };
 }
 
 if (require.main === module) {

@@ -6,6 +6,7 @@ const {
   chatRequestFromResponses, responsesBodyFromChat, pipeChatStreamAsResponses, sseSend,
 } = require('./bridge');
 const { log } = require('./log');
+const { resolveRule, applyReasoning } = require('./reasoning');
 
 const HOP = new Set([
   'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te',
@@ -130,19 +131,19 @@ function createGateway({ config, pool, metrics }) {
     return { object: 'list', data: [...seen.values()] };
   }
 
-  /** 注入 reasoning_effort / stream_options，其余字段原样保留 */
-  function applyOverrides(buf, provider, { forceStream } = {}) {
-    if (!buf || !buf.length) return buf;
-    let body;
-    try { body = JSON.parse(buf.toString('utf8')); } catch { return buf; }
-    if (!body || typeof body !== 'object') return buf;
-    const effort = provider.modelOverrides[body.model];
-    if (effort !== undefined) body.reasoning_effort = effort;
-    if (forceStream !== undefined) body.stream = Boolean(forceStream);
+  /** 模型改名 + 思考程度改写 + stream_options，其余字段原样保留 */
+  function rewriteBody(body, provider) {
+    if (!body || typeof body !== 'object') return { reasoning: null, model: '' };
+    const origModel = String(body.model || '');
+    const mapped = provider.modelOverrides[origModel];
+    if (typeof mapped === 'string' && mapped && mapped !== origModel) body.model = mapped;
+
+    const rule = resolveRule(provider, origModel, config.data);
+    const reasoning = applyReasoning(body, rule);
     if (body.stream && config.data.includeUsage) {
       body.stream_options = { include_usage: true, ...(body.stream_options || {}) };
     }
-    return Buffer.from(JSON.stringify(body));
+    return { reasoning, model: String(body.model || origModel) };
   }
   const RETRYABLE = new Set([0, 408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529]);
   const KEY_LEVEL = new Set([401, 402, 403, 429]);
@@ -498,19 +499,25 @@ function createGateway({ config, pool, metrics }) {
     const isResponses = /\/responses\/?$/.test(rest);
     let deliverKind = isResponses ? 'responses' : 'chat';
     let upstreamPath = rest || '/';
+    let reasoningInfo = null;
 
     if (isResponses) {
       if (parsedBody) {
-        const chatBody = chatRequestFromResponses(parsedBody, {
-          effort: clientEffort || provider.modelOverrides[model],
-        });
+        const chatBody = chatRequestFromResponses(parsedBody, { effort: clientEffort });
         if (!chatBody.model) chatBody.model = model;
+        const rw = rewriteBody(chatBody, provider);
+        reasoningInfo = rw.reasoning;
         body = Buffer.from(JSON.stringify(chatBody));
         stream = Boolean(chatBody.stream);
       }
       upstreamPath = '/v1/chat/completions';
     } else if (parsedBody) {
-      body = applyOverrides(body, provider, {});
+      const rw = rewriteBody(parsedBody, provider);
+      reasoningInfo = rw.reasoning;
+      body = Buffer.from(JSON.stringify(parsedBody));
+    }
+    if (reasoningInfo && reasoningInfo.mode !== 'pass') {
+      res.setHeader('x-keypool-reasoning', `${reasoningInfo.mode}:${reasoningInfo.to || '-'}`);
     }
 
     const headers = { ...req.headers, 'accept-encoding': 'identity', 'x-request-id': requestId };
@@ -567,6 +574,7 @@ function createGateway({ config, pool, metrics }) {
     }
     log(
       `[${outcome?.status || 0}] ${req.method} ${rest} model=${model || '-'} @${provider.id}`
+      + ` eff=${reasoningInfo ? reasoningInfo.to || '-' : '-'}`
       + ` key=${outcome?.keyId || '-'} ttfb=${Math.round(outcome?.ttfbMs || 0)}ms total=${totalMs}ms`
       + ` attempts=${outcome?.attempts || 1} tok=${outcome?.tokensIn || 0}/${outcome?.tokensOut || 0}${stream ? ' stream' : ''}`
     );

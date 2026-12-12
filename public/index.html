@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111318'/%3E%3Cpath d='M9 21V11l7 6 7-6v10' stroke='%234EA8DE' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="tokens.css" />
 <link rel="stylesheet" href="components.css" />
-<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="app.css?v=12" />
 </head>
 <body class="canvas">
 <div class="kp-shell">
@@ -205,6 +205,21 @@
 
       <!-- 提供商 -->
       <section class="kp-view" data-view-panel="providers" hidden>
+        <article class="card kp-toolbar">
+          <div class="kp-toolbar-main">
+            <div class="card-title">提供商</div>
+            <div class="card-sub" id="provider-sub">可视化配置上游、模型与思考程度</div>
+          </div>
+          <div class="kp-toolbar-actions">
+            <label class="switch kp-switch-inline" title="按设置里的间隔自动同步模型列表">
+              <input type="checkbox" id="auto-models" /><span></span>
+              <em>自动同步模型</em>
+            </label>
+            <button class="btn btn-secondary is-sm" id="btn-fetch-all" type="button">全部拉取模型</button>
+            <button class="btn btn-primary is-sm" id="btn-new-provider" type="button">新建提供商</button>
+          </div>
+        </article>
+
         <div class="kp-grid" id="provider-cards"></div>
         <div class="kp-cols">
           <article class="card">
@@ -313,10 +328,50 @@ print(client.chat.completions.create(
               </div>
             </div>
           </article>
+
+          <article class="card kp-span-all">
+            <div class="card-head">
+              <div class="card-title">思考与模型</div>
+              <span class="hint">全局默认，提供商 / 单模型可逐级覆盖</span>
+            </div>
+            <div class="card-body kp-form">
+              <div class="kp-form-row">
+                <div class="setting-row">
+                  <div>
+                    <div class="kp-strong">全局强制改写思考程度</div>
+                    <div class="hint">开启后，「跟随全局」的提供商统一用下面的等级。</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="set-effort-force" /><span></span></label>
+                </div>
+                <div class="field"><label class="label" for="set-effort-level">全局思考等级</label>
+                  <div class="select-wrap">
+                    <select class="select" id="set-effort-level">
+                      <option value="">（不指定）</option>
+                      <option value="minimal">minimal · 极小</option>
+                      <option value="low">low · 低</option>
+                      <option value="medium">medium · 中</option>
+                      <option value="high">high · 高</option>
+                      <option value="xhigh">xhigh · 极高</option>
+                    </select>
+                    <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </div></div>
+              </div>
+              <div class="kp-form-row">
+                <div class="setting-row">
+                  <div>
+                    <div class="kp-strong">自动同步模型列表</div>
+                    <div class="hint">按间隔调用上游 /models，合并进提供商。</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="set-models-auto" /><span></span></label>
+                </div>
+                <div class="field"><label class="label" for="set-models-minutes">同步间隔（分钟，0 只手动）</label>
+                  <input class="input" id="set-models-minutes" type="number" min="0" max="1440" /></div>
+              </div>
+              <div class="hint">改写优先级：单模型规则 &gt; 提供商规则 &gt; 全局。改完记得点上方「保存设置」。</div>
+            </div>
+          </article>
         </div>
       </section>
-
-      <!-- 日志 -->
       <section class="kp-view" data-view-panel="logs" hidden>
         <article class="card kp-log-card">
           <div class="card-head">
@@ -339,7 +394,168 @@ print(client.chat.completions.create(
   </main>
 </div>
 
+<div class="kp-backdrop" id="dlg-backdrop" hidden>
+  <div class="kp-modal" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+    <header class="kp-modal-head">
+      <div class="kp-modal-titles">
+        <div class="card-title" id="dlg-title">编辑提供商</div>
+        <div class="card-sub" id="dlg-sub">—</div>
+      </div>
+      <button class="icon-btn kp-modal-x" id="dlg-close" type="button" aria-label="关闭">&times;</button>
+    </header>
+
+    <nav class="tabs is-pill kp-dlg-tabs" id="dlg-tabs" aria-label="编辑分区">
+      <button class="tab" data-tab="base" type="button" aria-selected="true">基础</button>
+      <button class="tab" data-tab="models" type="button" aria-selected="false">模型</button>
+      <button class="tab" data-tab="reason" type="button" aria-selected="false">思考</button>
+    </nav>
+
+    <div class="kp-modal-body">
+      <!-- 基础 -->
+      <div class="kp-dlg-panel" data-panel="base">
+        <div class="kp-form-grid">
+          <div class="field">
+            <label class="label" for="e-id">ID</label>
+            <input class="input" id="e-id" placeholder="deepseek" autocomplete="off" />
+            <div class="hint">字母数字下划线，创建后不可改</div>
+          </div>
+          <div class="field"><label class="label" for="e-name">名称</label>
+            <input class="input" id="e-name" placeholder="DeepSeek" autocomplete="off" /></div>
+          <div class="field"><label class="label" for="e-prefix">路由前缀</label>
+            <input class="input" id="e-prefix" placeholder="/ds" autocomplete="off" /></div>
+          <div class="field"><label class="label" for="e-target">targetUrl</label>
+            <input class="input" id="e-target" placeholder="https://api.deepseek.com" autocomplete="off" /></div>
+          <div class="field"><label class="label" for="e-authh">鉴权头</label>
+            <input class="input" id="e-authh" placeholder="authorization" autocomplete="off" /></div>
+          <div class="field"><label class="label" for="e-authp">鉴权前缀</label>
+            <input class="input" id="e-authp" placeholder="Bearer " autocomplete="off" /></div>
+          <div class="field"><label class="label" for="e-modelspath">模型列表路径</label>
+            <input class="input" id="e-modelspath" placeholder="/v1/models" autocomplete="off" /></div>
+          <div class="field kp-switch-field">
+            <span class="label">状态</span>
+            <label class="switch"><input type="checkbox" id="e-enabled" checked /><span></span><em>启用</em></label>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="e-headers">附加请求头（JSON）</label>
+          <textarea class="textarea kp-code" id="e-headers" rows="3" spellcheck="false"
+            placeholder='{"HTTP-Referer": "https://example.com"}'></textarea>
+        </div>
+        <div class="kp-form-row">
+          <div class="field">
+            <label class="label" for="e-overrides">模型改名 modelOverrides（JSON）</label>
+            <textarea class="textarea kp-code" id="e-overrides" rows="3" spellcheck="false"
+              placeholder='{"gpt-4o":"deepseek-chat"}'></textarea>
+          </div>
+          <div class="field">
+            <label class="label" for="e-disabled">禁用模型 disabledModels（JSON）</label>
+            <textarea class="textarea kp-code" id="e-disabled" rows="3" spellcheck="false"
+              placeholder='{"o1-preview":true}'></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- 模型 -->
+      <div class="kp-dlg-panel" data-panel="models" hidden>
+        <div class="kp-model-head">
+          <div>
+            <div class="kp-strong">模型列表 <span class="badge is-xs" id="e-model-count">0</span></div>
+            <div class="hint" id="e-models-meta">还没同步过，可直接点右侧拉取</div>
+          </div>
+          <div class="kp-inline-form">
+            <label class="switch kp-switch-inline" title="覆盖：丢弃本地列表，完全以上游为准">
+              <input type="checkbox" id="e-replace" checked /><span></span><em>覆盖</em>
+            </label>
+            <button class="btn btn-secondary is-sm" id="btn-fetch-models" type="button">从上游拉取</button>
+          </div>
+        </div>
+        <div class="kp-chip-list" id="e-model-chips"></div>
+        <div class="field">
+          <label class="label" for="e-models">手动编辑（一行一个）</label>
+          <textarea class="textarea kp-code" id="e-models" rows="6" spellcheck="false"
+            placeholder="deepseek-chat&#10;deepseek-reasoner"></textarea>
+        </div>
+      </div>
+
+      <!-- 思考 -->
+      <div class="kp-dlg-panel" data-panel="reason" hidden>
+        <div class="kp-form-grid">
+          <div class="field">
+            <label class="label" for="e-rmode">改写模式</label>
+            <div class="select-wrap">
+              <select class="select" id="e-rmode">
+                <option value="inherit">跟随全局</option>
+                <option value="pass">透传（只做映射）</option>
+                <option value="force">强制改写</option>
+                <option value="strip">剥离思考参数</option>
+              </select>
+              <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="hint">跟随全局：设置页开了「全局强制」才改，否则透传。</div>
+          </div>
+          <div class="field">
+            <label class="label" for="e-rformat">上游格式</label>
+            <div class="select-wrap">
+              <select class="select" id="e-rformat">
+                <option value="openai">OpenAI · reasoning_effort</option>
+                <option value="anthropic">Anthropic · thinking.budget_tokens</option>
+                <option value="qwen">Qwen · enable_thinking</option>
+                <option value="gemini">Gemini · reasoning_effort</option>
+                <option value="custom">自定义 · reasoning_effort</option>
+              </select>
+              <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label" for="e-reffort">强制等级</label>
+            <div class="select-wrap">
+              <select class="select" id="e-reffort">
+                <option value="">（不指定）</option>
+                <option value="minimal">minimal · 极小</option>
+                <option value="low">low · 低</option>
+                <option value="medium">medium · 中</option>
+                <option value="high">high · 高</option>
+                <option value="xhigh">xhigh · 极高</option>
+              </select>
+              <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label" for="e-rbudget">思考预算 tokens</label>
+            <input class="input" id="e-rbudget" type="number" min="0" max="200000" placeholder="0 = 按等级换算" />
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="e-rmap">等级映射（JSON，客户端值 → 上游值）</label>
+          <textarea class="textarea kp-code" id="e-rmap" rows="3" spellcheck="false"
+            placeholder='{"max":"xhigh","high":"high"}'></textarea>
+        </div>
+        <div class="kp-probe">
+          <div class="kp-probe-head">
+            <div>
+              <div class="kp-strong">最大思考程度探测</div>
+              <div class="hint">逐档升序打最小请求，明确拒绝即停；5xx / 429 不算拒绝。会真实消耗少量 token。</div>
+            </div>
+            <div class="kp-inline-form">
+              <select class="select is-sm kp-probe-model" id="e-probe-model" aria-label="探测模型"></select>
+              <button class="btn btn-secondary is-sm" id="btn-probe" type="button">开始探测</button>
+            </div>
+          </div>
+          <div class="kp-ladder" id="e-ladder"></div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="kp-modal-foot">
+      <button class="btn btn-ghost is-sm is-danger kp-danger-left" id="dlg-del" type="button">删除</button>
+      <span class="hint" id="dlg-hint"></span>
+      <button class="btn btn-secondary is-sm" id="dlg-cancel" type="button">取消</button>
+      <button class="btn btn-primary is-sm" id="dlg-save" type="button">保存</button>
+    </footer>
+  </div>
+</div>
+
 <div class="toast-stack" id="toasts" aria-live="polite"></div>
-<script src="app.js"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

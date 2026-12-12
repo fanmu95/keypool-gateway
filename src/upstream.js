@@ -197,7 +197,120 @@ function probeKey(provider, key, model, timeoutMs = 20000) {
   });
 }
 
+/** 各家 /models 返回形状不一，统一抽成 id 数组 */
+function parseModelList(text) {
+  let j;
+  try { j = JSON.parse(text); } catch { return []; }
+  const pick = (arr) => arr.map((m) => {
+    if (typeof m === 'string') return m;
+    if (!m || typeof m !== 'object') return '';
+    return String(m.id || m.name || m.model || '');
+  }).map((s) => s.trim()).filter(Boolean);
+  let list = [];
+  if (Array.isArray(j)) list = pick(j);
+  else if (j && Array.isArray(j.data)) list = pick(j.data);
+  else if (j && Array.isArray(j.models)) list = pick(j.models);
+  else if (j && Array.isArray(j.result)) list = pick(j.result);
+  else if (j && j.data && Array.isArray(j.data.models)) list = pick(j.data.models);
+  const out = [];
+  for (const m of list) {
+    if (!out.includes(m)) out.push(m);
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
+/** 拉上游模型列表（用某个 key 鉴权） */
+function fetchModels(provider, key, timeoutMs = 15000) {
+  return new Promise((resolve) => {
+    if (!provider || !provider.targetUrl) {
+      return resolve({ ok: false, status: 0, ms: 0, models: [], error: 'provider has no targetUrl' });
+    }
+    const started = Date.now();
+    let settled = false;
+    const finish = (v) => { if (!settled) { settled = true; resolve(v); } };
+    let fwd;
+    try {
+      fwd = forward({
+        provider, key, method: 'GET', path: provider.modelsPath || '/v1/models',
+        headers: { accept: 'application/json' }, body: null, timeoutMs,
+      });
+    } catch (e) {
+      return resolve({ ok: false, status: 0, ms: 0, models: [], error: e.message });
+    }
+    const timer = setTimeout(() => {
+      try { fwd.req.destroy(); } catch { /* ignore */ }
+      finish({ ok: false, status: 0, ms: Date.now() - started, models: [], error: 'fetch models timeout' });
+    }, timeoutMs + 500);
+    fwd.done.then(async (r) => {
+      const buf = await readAll(r.stream).catch(() => Buffer.alloc(0));
+      clearTimeout(timer);
+      const text = decompress(buf, r.headers['content-encoding']).toString('utf8');
+      const ms = Date.now() - started;
+      if (r.status < 200 || r.status >= 400) {
+        return finish({ ok: false, status: r.status, ms, models: [], error: text.slice(0, 300) });
+      }
+      finish({ ok: true, status: r.status, ms, models: parseModelList(text), error: '' });
+    }).catch((e) => {
+      clearTimeout(timer);
+      finish({ ok: false, status: 0, ms: Date.now() - started, models: [], error: e.code || e.message });
+    });
+  });
+}
+
+/**
+ * 探测某个思考档位/预算上游是否接受。
+ * 只发 16 token 的最小请求；anthropic/qwen 系预算档会把 max_tokens 抬到预算之上。
+ */
+function probeReasoning({ provider, key, model, format, candidate, timeoutMs = 45000 }) {
+  const { applyReasoning, ruleForCandidate } = require('./reasoning');
+  return new Promise((resolve) => {
+    if (!provider || !model) {
+      return resolve({ ok: false, status: 0, ms: 0, error: 'provider/model required', candidate });
+    }
+    const body = {
+      model,
+      messages: [{ role: 'user', content: 'ping' }],
+      max_tokens: 16,
+      temperature: 0,
+      stream: false,
+    };
+    const rule = ruleForCandidate(format, candidate);
+    const applied = applyReasoning(body, rule, {});
+    const payload = Buffer.from(JSON.stringify(body));
+    const started = Date.now();
+    let settled = false;
+    const finish = (v) => { if (!settled) { settled = true; resolve({ ...v, candidate, applied }); } };
+    let fwd;
+    try {
+      fwd = forward({
+        provider, key, method: 'POST', path: '/v1/chat/completions',
+        headers: { 'content-type': 'application/json' }, body: payload, timeoutMs,
+      });
+    } catch (e) {
+      return resolve({ ok: false, status: 0, ms: 0, error: e.message, candidate, applied });
+    }
+    const timer = setTimeout(() => {
+      try { fwd.req.destroy(); } catch { /* ignore */ }
+      finish({ ok: false, status: 0, ms: timeoutMs, error: 'probe timeout', unknown: true });
+    }, timeoutMs + 500);
+    fwd.done.then(async (r) => {
+      const buf = await readAll(r.stream).catch(() => Buffer.alloc(0));
+      clearTimeout(timer);
+      const text = decompress(buf, r.headers['content-encoding']).toString('utf8');
+      const ok = r.status >= 200 && r.status < 400;
+      // 5xx / 429 是上游临时状态，不能算「不支持」
+      const unknown = !ok && (r.status >= 500 || r.status === 429 || r.status === 0);
+      finish({ ok, status: r.status, ms: Math.round(Date.now() - started), error: ok ? '' : text.slice(0, 300), unknown });
+    }).catch((e) => {
+      clearTimeout(timer);
+      finish({ ok: false, status: 0, ms: Math.round(e.elapsedMs || 0), error: e.code || e.message, unknown: true });
+    });
+  });
+}
+
 module.exports = {
   forward, readAll, decompress, parseRetryAfter, probeKey,
+  fetchModels, probeReasoning, parseModelList,
   makeAgent, flushDns, agents, cachedLookup,
 };

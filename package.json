@@ -1,6 +1,6 @@
 {
   "name": "keypool-gateway",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": false,
   "description": "多密钥轮询的 OpenAI 兼容网关：低延迟、429 自动换 key、Responses API 桥接、内置监控面板",
   "main": "src/index.js",

@@ -37,12 +37,32 @@
 - Keep-Alive 复用连接（网关侧 65s）
 - 重试延迟默认 0ms：换号不等待
 
+**思考程度改写**
+- 三档级联：单模型规则 > 提供商规则 > 全局规则；`inherit` 表示不碰客户端传的值
+- 适配三种协议：OpenAI（`reasoning_effort`）、Anthropic（`thinking.budget_tokens`）、通义/千问（`enable_thinking` + 预算）
+- 可强制低/中/高：客户端传 `low` 也会被改成 `high`（档位越高越费 token）
+- 自动清理冲突字段（走 `reasoning_effort` 时删掉 `thinking` / `budget_tokens`）
+- 响应头 `x-keypool-reasoning: force:high`，一眼看出这单被改写成了什么
+
+**模型列表**
+- 提供商详情里「从上游拉取」：调 `/v1/models`，与本地合并（覆盖开关 = 完全以上游为准）
+- 「自动同步」：设置里填间隔（0 关闭），后台定时拉一遍，失败只记日志不影响服务
+- 模型可改名（`modelOverrides`）、可禁用（`disabledModels`），也可手动粘贴一行一个
+- 记录每模型最近一次探测到的思考上限，界面上直接标 `实测≤xhigh`
+
+**最大思考程度探测**
+- 在提供商详情「思考」页选模型 → 开始探测：从最低档逐级升，明确拒绝即停
+- `5xx / 429 / 超时` 不算拒绝，继续下一档；每档只发最小请求，消耗极小
+- 结果写进模型元数据，并生成该模型的 `force` 规则；探测期间按钮显示当前档位
+
 **管理台**（默认 `:9120`）
 - 总览：请求数 / 成功率 / 首字节 P50·P90 / 吞吐 / 分桶曲线 / 最近请求
 - 密钥：权重 ±、启停、单 Key 探活、删除、隐藏掩码显示
-- 提供商：上游地址、可用 Key 比、模型数、接入地址一键复制
-- 设置：模式、重试、超时、冷却、熔断、竞速起跑延迟 / 并发 key 数、日志保留天数、访问令牌，改完写回 `keys.json`
+- 提供商：卡片式可视化配置（名称 / 前缀 / targetUrl / 鉴权 / 附加头 / 模型改名 / 禁用模型 / 思考规则），一键拉模型、测思考上限、停用、删除
+- 设置：模式、重试、超时、冷却、熔断、竞速、日志保留、访问令牌、统计流式 token、全局思考等级与强制改写、模型自动同步间隔
 - 日志：实时跟随、按级别着色
+
+前后端零构建：管理台是纯静态 `public/`（`index.html + app.css + app.js`），直接由网关进程托管。
 
 ## 快速开始
 
@@ -136,6 +156,23 @@ node src/index.js          # 需要 Node ≥ 20，无第三方依赖
 | `models` | 管理台展示用；实际以 `GET /v1/models` 为准 |
 | `modelOverrides` / `disabledModels` | 单个模型的额外参数 / 不上架到聚合列表 |
 | `weight` | 轮询权重，0 = 不接新请求 |
+| `reasoning` | 思考程度规则（全局默认在顶层 `reasoning`，单模型在 `modelReasoning`） |
+
+`reasoning` 结构（没写的档位走继承）：
+
+```json
+"reasoning": {
+  "mode": "force",
+  "format": "openai",
+  "effort": "high",
+  "map": { "high": "high", "low": "medium" },
+  "budget": 8192,
+  "levels": { "high": "high", "medium": "medium", "low": "low" }
+}
+```
+
+`mode`：`inherit` 原样透传 / `force` 一律用 `effort` / `map` 按 `map` 映射。
+`format`：`openai` / `anthropic` / `qwen`。`levels` 是客户端档位到上游档位的三级映射。
 
 不写前缀时按请求体里的 `model` 反查提供商，都匹配不上则走 `defaultProvider`。
 

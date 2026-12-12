@@ -4,6 +4,47 @@ const path = require('path');
 const fs = require('fs');
 const { sendJson } = require('./gateway');
 const { log, readLogFile } = require('./log');
+const { normFormat, probeCandidates } = require('./reasoning');
+
+function pickProvider(src) {
+  const out = {};
+  for (const k of ['name', 'targetUrl', 'prefix', 'authHeader', 'authPrefix', 'modelsPath']) {
+    if (src[k] !== undefined) out[k] = String(src[k]).slice(0, 240);
+  }
+  if (src.enabled !== undefined) out.enabled = Boolean(src.enabled);
+  if (src.headers && typeof src.headers === 'object') out.headers = src.headers;
+  if (src.modelOverrides && typeof src.modelOverrides === 'object') out.modelOverrides = src.modelOverrides;
+  if (src.disabledModels && typeof src.disabledModels === 'object') out.disabledModels = src.disabledModels;
+  if (Array.isArray(src.models)) out.models = src.models.map((m) => String(m).slice(0, 120));
+  if (src.reasoning && typeof src.reasoning === 'object') out.reasoning = src.reasoning;
+  if (src.modelReasoning && typeof src.modelReasoning === 'object') out.modelReasoning = src.modelReasoning;
+  return out;
+}
+
+function providerDetail(p) {
+  return {
+    id: p.id,
+    name: p.name,
+    enabled: p.enabled,
+    targetUrl: p.targetUrl,
+    prefix: p.prefix,
+    authHeader: p.authHeader,
+    authPrefix: p.authPrefix,
+    modelsPath: p.modelsPath,
+    headers: p.headers,
+    models: p.models,
+    modelOverrides: p.modelOverrides,
+    disabledModels: p.disabledModels,
+    reasoning: p.reasoning,
+    modelReasoning: p.modelReasoning,
+    modelMeta: p.modelMeta,
+    modelsUpdatedAt: p.modelsUpdatedAt,
+    keyCount: p.keys.length,
+    keys: p.keyList.map((k) => ({
+      keyId: k.keyId, label: k.label, masked: k.masked, weight: k.weight, enabled: k.enabled,
+    })),
+  };
+}
 
 function createAdmin({ config, pool, metrics }) {
   const probeResults = new Map(); // `${pid}:${keyId}` → { ok, ms, status, at, error }
@@ -84,6 +125,10 @@ function createAdmin({ config, pool, metrics }) {
       cooldown429Ms: d.cooldown429Ms,
       breakerFails: d.breakerFails,
       includeUsage: d.includeUsage,
+      effortForce: d.effortForce,
+      effortLevel: d.effortLevel,
+      modelsAutoFetch: d.modelsAutoFetch,
+      modelsFetchMinutes: d.modelsFetchMinutes,
       raceDelayMs: d.raceDelayMs,
       raceMaxKeys: d.raceMaxKeys,
       logKeepDays: d.logKeepDays,
@@ -138,6 +183,7 @@ function createAdmin({ config, pool, metrics }) {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
     const method = req.method;
+    let m;
 
     try {
       if (p === '/api/status' && method === 'GET') return sendJson(res, 200, snapshot());
@@ -165,7 +211,137 @@ function createAdmin({ config, pool, metrics }) {
       }
       if (p === '/api/keys' && method === 'GET') return sendJson(res, 200, { ok: true, keys: keyRows() });
 
-      let m = p.match(/^\/api\/keys\/([^/]+)\/([^/]+)$/);
+      // ── 提供商：可视化配置 ──────────────────────────────────
+      if (p === '/api/providers' && method === 'GET') {
+        return sendJson(res, 200, { ok: true, providers: config.providers().map(providerDetail) });
+      }
+      if (p === '/api/providers' && method === 'POST') {
+        const body = await readJson(req);
+        try {
+          const created = config.upsertProvider(body.id, pickProvider(body));
+          pool.forget(created.id);
+          return sendJson(res, 200, { ok: true, provider: providerDetail(created) });
+        } catch (e) {
+          return sendJson(res, 400, { ok: false, error: e.message });
+        }
+      }
+      m = p.match(/^\/api\/providers\/([^/]+)$/);
+      if (m && method === 'PATCH') {
+        const body = await readJson(req);
+        try {
+          const updated = config.upsertProvider(m[1], pickProvider(body));
+          pool.forget(updated.id);
+          return sendJson(res, 200, { ok: true, provider: providerDetail(updated) });
+        } catch (e) {
+          return sendJson(res, 400, { ok: false, error: e.message });
+        }
+      }
+      if (m && method === 'DELETE') {
+        try {
+          config.removeProvider(m[1]);
+          pool.forget(m[1]);
+          return sendJson(res, 200, { ok: true });
+        } catch (e) {
+          return sendJson(res, 404, { ok: false, error: e.message });
+        }
+      }
+      if (m && method === 'GET') {
+        const provider = config.data.providers[m[1]];
+        if (!provider) return sendJson(res, 404, { ok: false, error: 'unknown provider' });
+        return sendJson(res, 200, { ok: true, provider: providerDetail(provider) });
+      }
+
+      // 手动写入模型列表
+      m = p.match(/^\/api\/providers\/([^/]+)\/models$/);
+      if (m && method === 'POST') {
+        const body = await readJson(req);
+        try {
+          const models = config.setModels(m[1], body.models || [], { replace: body.replace !== false });
+          return sendJson(res, 200, { ok: true, models });
+        } catch (e) {
+          return sendJson(res, 404, { ok: false, error: e.message });
+        }
+      }
+
+      // 从上游自动拉取模型列表
+      m = p.match(/^\/api\/providers\/([^/]+)\/models\/fetch$/);
+      if (m && method === 'POST') {
+        const body = await readJson(req);
+        const provider = config.data.providers[m[1]];
+        if (!provider) return sendJson(res, 404, { ok: false, error: 'unknown provider' });
+        const entry = body.key
+          ? provider.keyList.find((k) => k.key === body.key)
+          : provider.keyList.find((k) => k.enabled);
+        if (!entry) return sendJson(res, 400, { ok: false, error: '该提供商还没有可用密钥' });
+        const { fetchModels } = require('./upstream');
+        // 429 的 key 不该让「拉模型」失败：按顺序换到第一个不限流的 key
+        const tries = body.key ? [entry] : provider.keyList.filter((k) => k.enabled);
+        let r = null;
+        for (const k of tries.slice(0, 5)) {
+          r = await fetchModels(provider, k.key, Math.max(3000, Number(body.timeoutMs) || 20000));
+          if (r.status !== 429) break;
+        }
+        if (!r.ok) {
+          log(`MODELS ${provider.id} 拉取失败 status=${r.status} ${r.error}`);
+          return sendJson(res, 200, { ok: false, status: r.status, ms: r.ms, error: r.error, models: provider.models });
+        }
+        const models = config.setModels(provider.id, r.models, { replace: body.replace !== false });
+        log(`MODELS ${provider.id} 拉取成功 ${r.models.length} 个（${r.ms}ms）`);
+        return sendJson(res, 200, { ok: true, status: r.status, ms: r.ms, fetched: r.models.length, models });
+      }
+
+      // 探测模型支持的最大思考程度
+      m = p.match(/^\/api\/providers\/([^/]+)\/reasoning\/probe$/);
+      if (m && method === 'POST') {
+        const body = await readJson(req);
+        const provider = config.data.providers[m[1]];
+        if (!provider) return sendJson(res, 404, { ok: false, error: 'unknown provider' });
+        const model = String(body.model || provider.models[0] || '');
+        if (!model) return sendJson(res, 400, { ok: false, error: '先拉取/填写模型列表，或指定 model' });
+        const entry = provider.keyList.find((k) => k.enabled) || provider.keyList[0];
+        if (!entry) return sendJson(res, 400, { ok: false, error: '该提供商还没有可用密钥' });
+        const format = normFormat(body.format || provider.reasoning.format);
+        const cands = probeCandidates(format, { maxBudget: Number(body.maxBudget) || 8192 });
+        const { probeReasoning } = require('./upstream');
+        const results = [];
+        let maxEffort = '';
+        let maxBudget = 0;
+        const accepted = [];
+
+        // 先用最低档热一次身：跳过被限流的 key，避免把 429 误判成不支持
+        let entry2 = entry;
+        const enabledKeys = provider.keyList.filter((k) => k.enabled);
+        for (const k of enabledKeys.length ? enabledKeys : [entry]) {
+          const warm = await probeReasoning({ provider, key: k.key, model, format, candidate: cands[0] });
+          if (warm.status !== 429) { entry2 = k; break; }
+        }
+
+        for (const c of cands) {
+          // 顺序探测：低档通过才继续升档，明确被拒立刻停
+          const r = await probeReasoning({ provider, key: entry2.key, model, format, candidate: c });
+          results.push({
+            label: c.label, ok: r.ok, status: r.status, ms: r.ms,
+            error: String(r.error || '').slice(0, 200), unknown: Boolean(r.unknown),
+          });
+          if (r.ok) {
+            accepted.push(c.label);
+            if (c.kind === 'effort') maxEffort = c.effort; else maxBudget = c.budget;
+          } else if (!r.unknown) {
+            break;
+          }
+        }
+        const firstFail = results.find((x) => !x.ok && !x.unknown);
+        const meta = config.setModelMeta(provider.id, model, {
+          maxEffort, maxBudget, format, accepted, error: firstFail ? firstFail.error : '',
+        });
+        pool.forget(provider.id);
+        log(`PROBE ${provider.id}/${model} 最大思考 ${maxEffort || `budget:${maxBudget}` || '未测出'}`);
+        return sendJson(res, 200, {
+          ok: accepted.length > 0, model, format, results, maxEffort, maxBudget, accepted, meta,
+        });
+      }
+
+      m = p.match(/^\/api\/keys\/([^/]+)\/([^/]+)$/);
       if (m && method === 'PATCH') {
         const [, pid, keyId] = m;
         const body = await readJson(req);
