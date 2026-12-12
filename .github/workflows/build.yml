@@ -44,6 +44,11 @@ jobs:
           repo=$(echo "${{ github.event.repository.name }}" | tr '[:upper:]' '[:lower:]')
           echo "image=ghcr.io/${owner}/${repo}" >> "$GITHUB_OUTPUT"
           echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "ver=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ver=edge-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -65,6 +70,7 @@ jobs:
           tags: |
             ${{ steps.meta.outputs.image }}:latest
             ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.sha }}
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.ver }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.description=keypool-gateway — 多密钥轮询 OpenAI 兼容网关
@@ -72,3 +78,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false
+
+      - name: 打标签时发 Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            `docker pull ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.ver }}`
+
+            支持 `linux/arm64`（绿联 DXP 4300 Plus 等 NAS）与 `linux/amd64`。
+            部署见仓库根目录 `docker-compose.yml`（host 网络）或 `compose.yaml`（bridge 映射）。
+          files: |
+            docker-compose.yml
+            compose.yaml
