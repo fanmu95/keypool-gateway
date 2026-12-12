@@ -85,6 +85,7 @@ function createAdmin({ config, pool, metrics }) {
     return {
       ok: true,
       now: Date.now(),
+      version: require('../package.json').version,
       accessKey: '',
       mode: config.data.mode,
       providers: config.providers().map((p) => {

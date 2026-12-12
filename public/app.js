@@ -432,7 +432,7 @@ async function pull() {
     state.metrics = metrics;
     state.recent = metrics.recent || [];
     $('#live-dot').classList.add('is-live');
-    $('#side-meta').textContent = `v2.0.0 · 运行 ${Math.floor((metrics.totals?.uptimeSec || 0) / 60)} 分钟`;
+    $('#side-meta').textContent = `v${state.status?.version || '—'} · 运行 ${Math.floor((metrics.totals?.uptimeSec || 0) / 60)} 分钟`;
 
     if (state.view === 'overview') renderOverview();
     if (state.view === 'keys') renderKeys();

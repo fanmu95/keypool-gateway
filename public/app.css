@@ -479,7 +479,7 @@ body.canvas {
 .kp-modal-foot .hint { margin-right: auto; }
 .kp-modal-foot .btn { min-width: 68px; }
 
-.kp-probe-head > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.kp-probe-head > div:not(.kp-inline-form) { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .kp-probe .hint { line-height: 1.65; }
 .kp-probe-head .card-title, .kp-probe-head .kp-strong { font-size: var(--text-md); }
 
@@ -507,3 +507,6 @@ body.canvas {
   .kp-log-card .card-head .kp-inline-form { width: 100%; }
   .kp-term-body { height: min(52vh, 420px); }
 }
+
+/* 探测操作行：常规横向排布 */
+.kp-probe-head .kp-inline-form { flex: none; flex-direction: row; flex-wrap: nowrap; gap: var(--space-2); }
