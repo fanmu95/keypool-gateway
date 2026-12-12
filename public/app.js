@@ -296,8 +296,9 @@ function renderProviders() {
     </article>`;
   }).join('') || '<div class="kp-empty">还没有提供商：挂载 keys.json 到 /data 后点「重载」</div>';
 
-  const host = location.hostname || 'nas';
-  const port = state.settings?.gatewayPort || 9119;
+  const s0 = state.settings || {};
+  const host = s0.publicHost || location.hostname || 'nas';
+  const port = s0.publicPort || s0.gatewayPort || 9119;
   $('#base-hint').textContent = `baseURL: http://${host}:${port}/v1　·　前缀路由: http://${host}:${port}/<prefix>/v1`;
 
   const first = providers.find((p) => p.enabled) || providers[0];
@@ -339,8 +340,8 @@ function renderSettings() {
   $('#set-race-keys').value = s.raceMaxKeys ?? 2;
   $('#set-log-days').value = s.logKeepDays ?? 7;
   $('#cfg-path').textContent = s.dataPath || '—';
-  const host = location.hostname || 'nas';
-  $('#gw-url').textContent = `http://${host}:${s.gatewayPort || 9119}/v1`;
+  const host = s.publicHost || location.hostname || 'nas';
+  $('#gw-url').textContent = `http://${host}:${s.publicPort || s.gatewayPort || 9119}/v1`;
   } catch (e) {
     const hint = $('#save-hint');
     if (hint) hint.textContent = `渲染设置失败：${e.message}`;

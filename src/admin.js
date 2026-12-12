@@ -84,6 +84,11 @@ function createAdmin({ config, pool, metrics }) {
       cooldown429Ms: d.cooldown429Ms,
       breakerFails: d.breakerFails,
       includeUsage: d.includeUsage,
+      raceDelayMs: d.raceDelayMs,
+      raceMaxKeys: d.raceMaxKeys,
+      logKeepDays: d.logKeepDays,
+      publicPort: d.publicPort || 0,
+      publicHost: d.publicHost || '',
     };
   }
 

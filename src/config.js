@@ -37,6 +37,8 @@ const DEFAULTS = {
   includeUsage: false,
   logKeepDays: 7,
   logMaxMB: 8,
+  publicPort: 0,             // 0 = 与 port 相同；容器映射端口时填宿主端口
+  publicHost: '',            // '' = 用浏览器访问管理台时的 host
   providers: {},
 };
 
@@ -57,6 +59,8 @@ const SETTING_TYPES = {
   includeUsage: 'boolean',
   logKeepDays: 'number',
   logMaxMB: 'number',
+  publicPort: 'number',
+  publicHost: 'string',
 };
 
 const SETTING_BOUNDS = {
@@ -72,6 +76,7 @@ const SETTING_BOUNDS = {
   raceMaxKeys: [2, 3],
   logKeepDays: [0, 365],
   logMaxMB: [0, 1024],
+  publicPort: [1, 65535],
 };
 
 function normalizeKey(raw, i) {
@@ -231,10 +236,11 @@ class Config {
 
   applyEnv(cfg) {
     const map = {
-      PORT: 'port', MANAGE_PORT: 'managePort', BIND: 'bind', ACCESS_KEY: 'accessKey',
+      PORT: 'port', MANAGE_PORT: 'managePort', BIND: 'bind', HOST: 'bind', ACCESS_KEY: 'accessKey',
       MODE: 'mode', MAX_RETRIES: 'maxRetries', UPSTREAM_TIMEOUT_MS: 'upstreamTimeoutMs',
       OVERALL_TIMEOUT_MS: 'overallTimeoutMs', LOG_KEEP_DAYS: 'logKeepDays', LOG_MAX_MB: 'logMaxMB',
       INCLUDE_USAGE: 'includeUsage', DEFAULT_PROVIDER: 'defaultProvider',
+      PUBLIC_PORT: 'publicPort', PUBLIC_HOST: 'publicHost',
     };
     for (const [env, key] of Object.entries(map)) {
       const v = process.env[env];

@@ -49,31 +49,43 @@
 ### Docker（推荐）
 
 ```bash
-docker run -d --name keypool \
-  --network host \
+docker run -d --name keypool-gateway \
+  -p 19119:9119 -p 19120:9120 \
   -e TZ=Asia/Shanghai \
-  -v /volume1/docker/keypool:/data \
+  -e DATA_DIR=/app/data \
+  -e PUBLIC_PORT=19119 \
+  -v /volume1/Docker/keypool-gateway/data:/app/data \
   --restart unless-stopped \
   ghcr.io/fanmu95/keypool-gateway:latest
 ```
 
-`/data/keys.json` 不存在时会自动生成模板，启动日志里会打印管理台地址。
+`/app/data/keys.json` 不存在时会自动生成模板，启动日志里会打印管理台地址。
 
-### docker compose
+### docker compose（NAS 上最省事）
+
+仓库自带 [`compose.yaml`](compose.yaml)，拷到 `/volume1/Docker/keypool-gateway/` 后 `docker compose up -d`：
 
 ```yaml
 services:
-  keypool:
+  keypool-gateway:
     image: ghcr.io/fanmu95/keypool-gateway:latest
-    container_name: keypool
-    network_mode: host          # 绿联 bridge 出网不稳定，host 最省心
+    container_name: keypool-gateway
+    ports:
+      - "19119:9119"      # 网关：OpenAI 兼容端点 /v1
+      - "19120:9120"      # 管理台
     environment:
-      TZ: Asia/Shanghai
-      ACCESS_KEY: ""            # 留空 = 不校验客户端
+      - TZ=Asia/Shanghai
+      - HOST=0.0.0.0
+      - PORT=9119
+      - MANAGE_PORT=9120
+      - DATA_DIR=/app/data
+      - PUBLIC_PORT=19119
     volumes:
-      - ./data:/data
+      - /volume1/Docker/keypool-gateway/data:/app/data
     restart: unless-stopped
 ```
+
+容器默认以 root 运行，挂载目录不用改属主；想降权就加 `PUID` / `PGID`，入口脚本会先 `chown` 再切用户。
 
 ### 直接跑
 
@@ -133,9 +145,12 @@ node src/index.js          # 需要 Node ≥ 20，无第三方依赖
 | --- | --- | --- |
 | `PORT` | `9119` | 网关端口 |
 | `MANAGE_PORT` | `9120` | 管理台端口（与 `PORT` 相同则单端口） |
-| `BIND` | `0.0.0.0` | 监听地址 |
-| `CONFIG_FILE` | 自动查找 | 指定 keys.json 绝对路径 |
-| `DATA_DIR` | 配置文件目录 | 日志与指标的落盘目录 |
+| `HOST` / `BIND` | `0.0.0.0` | 监听地址 |
+| `DATA_DIR` | `/app/data` | 配置、日志、指标的落盘目录 |
+| `CONFIG_FILE` | `$DATA_DIR/keys.json` | 指定 keys.json 绝对路径 |
+| `PUBLIC_PORT` | `0` | 面板展示给客户端的端口；容器映射端口时填宿主端口 |
+| `PUBLIC_HOST` | 空 | 面板展示用的主机名/IP，空 = 浏览器访问管理台时的 host |
+| `PUID` / `PGID` | `0` | 需要降权时填宿主 UID/GID，会自动 chown 数据目录 |
 | `ACCESS_KEY` | 空 | 客户端访问令牌，空 = 不校验 |
 | `MODE` | `normal` | `normal` 轮询 / `race` 竞速 |
 | `MAX_RETRIES` | `12` | 单请求最多尝试次数 |
@@ -159,10 +174,10 @@ API Key  : <ACCESS_KEY，留空则随便填>
 ## 绿联 NAS 部署要点
 
 1. 机型 DXP4300 Plus 是 **Intel N100 / x86_64**（不是 ARM），CI 同时构建 `linux/amd64` 与 `linux/arm64`，两种机型都能拉；
-2. 用 `network_mode: host`，桥接模式下容器出网在部分固件上会被静默丢包；
-3. 挂载 `/data`（建议 `/volume1/docker/keypool`），`keys.json`、`gateway.log`、`metrics.jsonl` 都在里面；
-4. 端口 9119/9120 被旧服务占用时，容器会打印 `[FATAL] 端口被占用` 并退出，改 `PORT`/`MANAGE_PORT` 即可；
-5. 想让局域网外访问，请自行套反向代理并设置 `ACCESS_KEY`。
+2. 桥接网络 + 端口映射即可（示例 `19119:9119` / `19120:9120`）；个别固件上容器出网异常时，改 `network_mode: host` 也能跑；
+3. 挂载 `/app/data`（建议 `/volume1/Docker/keypool-gateway/data`），`keys.json`、`gateway.log`、`metrics.jsonl` 都在里面；
+4. 端口被旧服务占用时容器会打印 `[FATAL] 端口被占用` 并退出，改 `PORT`/`MANAGE_PORT`（或宿主侧映射端口）即可；
+5. 想让局域网外访问，请自行套反向代理并设置 `ACCESS_KEY`；用域名反代时同时设 `PUBLIC_HOST`/`PUBLIC_PORT`，面板里的接入地址才会正确。
 
 ## 目录结构
 

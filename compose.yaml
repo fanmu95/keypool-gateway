@@ -1,0 +1,21 @@
+services:
+  keypool-gateway:
+    image: ghcr.io/fanmu95/keypool-gateway:latest
+    container_name: keypool-gateway
+    ports:
+      - "19119:9119"      # 网关：OpenAI 兼容端点 /v1
+      - "19120:9120"      # 管理台：总览/密钥/提供商/设置/日志
+    environment:
+      - TZ=Asia/Shanghai
+      - HOST=0.0.0.0
+      - PORT=9119
+      - MANAGE_PORT=9120
+      - DATA_DIR=/app/data
+      - PUBLIC_PORT=19119     # 面板展示给客户端的端口（填映射后的宿主端口）
+      # - PUBLIC_HOST=192.168.1.10   # 想固定展示成内网 IP 就填这里
+      # - ACCESS_KEY=sk-nas-xxxx     # 设了就必须带 Bearer，公网必开
+      # - PUID=1026                  # 挂载目录属主不是 root 时按需填
+      # - PGID=100
+    volumes:
+      - /volume1/Docker/keypool-gateway/data:/app/data
+    restart: unless-stopped
